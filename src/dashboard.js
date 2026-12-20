@@ -54,7 +54,7 @@ async function status() {
     discord: state.discord,
     discordProblem: state.discordProblem,
     saying: state.saying,
-    call: state.call,
+    call: state.call, desk: Boolean(hooks.atDesk?.()),
     live: talk.live, conversation: talk.state,
     talking: Boolean(hooks.talking?.()),
     thinking: state.thinking,
@@ -119,6 +119,11 @@ if (req.method === 'POST' && p === '/api/history/clear') { await thread.clear();
     if (req.method === 'POST') { const b = await readBody(req); if (b.forget) talk.forgetPerson(String(b.forget)); else talk.set(b.set ?? {}); }
     return send(res, 200, { settings: talk.settings, limits: LIMITS, state: talk.state, due: talk.due, counts: talk.counts, people: Object.fromEntries(talk.people().map((w) => [w, talk.about(w)])) });
   }
+  // Talking out loud in the app (voice/desk.js): on and off, the microphone's sound, his voice back, what was played.
+  if (p === '/api/desk' && req.method === 'POST') { const b = await readBody(req); const why = hooks.desk?.(b.on === true) ?? 'he is still starting'; return send(res, why ? 409 : 200, why ? { error: why } : { ok: true }); }
+  if (p === '/api/desk/listen' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' }); return hooks.deskListen ? hooks.deskListen(res) : res.end(); }
+  if (p === '/api/desk/hear' && req.method === 'POST') { const parts = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2_000_000) throw new Error('too big'); parts.push(c); } hooks.deskHear?.(Buffer.concat(parts)); return send(res, 200, { ok: true }); }
+  if (p === '/api/desk/told' && req.method === 'POST') { const b = await readBody(req); hooks.deskTold?.(b.id, String(b.what)); return send(res, 200, { ok: true }); }
   if (req.method === 'POST' && p === '/api/stop-talking') return send(res, 200, { ok: hooks.stopTalking() });
   return send(res, 404, { error: 'not found' });
 }

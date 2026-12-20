@@ -186,6 +186,7 @@ export function createEngine({ load = () => null, save = () => {}, hooks, names 
   let state = 'waiting', timer = null, due = null;   // due: { kind: 'answer' | 'recheck' | 'wake', at }
   let parts = [];               // said and not yet answered: { who, text, start, end, c }
   let sounds = new Map();       // who is making a sound, or has and is being written out -> its safety timer
+  const soundAt = new Map();    // and since when
   let held = false;             // the agent has been asked not to start
   let lastEnd = 0, lastWho = '', lastVoice = '', lastC = 1; // the last words said by a person
   let tookFloorAt = 0, aloudAt = 0;   // when the agent was given the floor, and when it was first heard
@@ -283,13 +284,13 @@ export function createEngine({ load = () => null, save = () => {}, hooks, names 
     if (!settings.live) return;
     stopTimer();
     if (sounds.has(who)) forget(sounds.get(who));
-    sounds.set(who, later(() => nothing(who), LOST_MS + 60000));
+    sounds.set(who, later(() => nothing(who), LOST_MS + 60000)); soundAt.set(who, now());
     if (state === 'evaluating' && !held) { held = true; hooks.hold?.(true); }
     if (state === 'waiting') to('listening');
   }
   // The sound is over, and is being written out.
   function soundOver(who) { if (sounds.has(who)) { forget(sounds.get(who)); sounds.set(who, later(() => nothing(who), LOST_MS)); } }
-  function clearSound(who) { if (sounds.has(who)) { forget(sounds.get(who)); sounds.delete(who); } }
+  function clearSound(who) { if (sounds.has(who)) { forget(sounds.get(who)); sounds.delete(who); soundAt.delete(who); } }
   function letGo() { if (held && !sounds.size) { held = false; hooks.hold?.(false); } }
   // It was no words: everything goes on as it was.
   // between: it was words, but between other people. Then the quiet starts over.
@@ -304,7 +305,8 @@ export function createEngine({ load = () => null, save = () => {}, hooks, names 
 
   // Words. start and end: when they began and stopped; voicedMs: how long was talk; cadence: cadenceOf() of the sound.
   function heard(who, text, { start = now(), end = now(), voicedMs = end - start, cadence = null, maybe = false } = {}) {
-    clearSound(who);
+    // Words written out late, while the same person has already gone on: that new sound isn't over.
+    if (!(soundAt.get(who) > end)) clearSound(who);
     if (!settings.live) return null;
     const p = person(who), w = wordsOf(text), c = completeness(text, cadence), t = now();
     const gap = start - lastEnd, same = who === lastWho && lastEnd > 0 && !afterStall;
@@ -324,7 +326,7 @@ export function createEngine({ load = () => null, save = () => {}, hooks, names 
     held = false; hooks.hold?.(false);
     parts.push({ who, text: String(text).trim(), start, end, c, ...(maybe && { maybe }) });
     lastEnd = end; lastWho = lastVoice = who; lastC = c; quietSince = end; agentLast = false; everHeard = true; alone = 0;
-    if (state !== 'speaking') to('waiting');
+    if (state !== 'speaking') to(sounds.size ? 'listening' : 'waiting');
     put();
     if (isStall(text, names())) {
       const asked = parts.pop(); hooks.dropped?.([asked]); afterStall = true;

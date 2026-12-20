@@ -75,3 +75,7 @@ details .row:hover { background: var(--bg); }
 .said.assistant { background: var(--blue-soft); }
 .check { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; min-height: 30px; }
 @media (max-width: 760px) { .side { width: 150px; } .jpage { padding: 18px; } .set { flex-wrap: wrap; } .set .text { width: 100%; } }
+
+/* Talking out loud (pages.js, VOICE) */
+.talk .mic { white-space: nowrap; min-width: 118px; }
+.talk .mic.on { background: #0f7b6c; border-color: #0f7b6c; color: #fff; }

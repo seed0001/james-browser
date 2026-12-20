@@ -4,6 +4,7 @@ import { log } from './log.js';
 import * as engine from './engine.js';
 import * as brain from './brain.js';
 import { Call } from './voice/call.js';
+import { Desk, DESK } from './voice/desk.js';
 import { loadLocal } from './voice/hearing.js';
 import { hush } from './voice/hush.js';
 import { toSomebodyElse } from './voice/conversation.js';
@@ -26,7 +27,7 @@ const client = new Client({
   partials: [Partials.Channel],
 });
 
-const isOwner = (id) => config.ownerIds.includes(String(id));
+const isOwner = (id) => id === DESK || config.ownerIds.includes(String(id)); // DESK: whoever talks out loud in his app on this PC
 const NAME = new RegExp(`\\b${config.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
 
 // ---- Turns: one at a time, in order. ----
@@ -150,10 +151,23 @@ function stopVoice(why = '') {
   call?.stopTalking();
 }
 
+const lineIn = (userId, text, how) => onVoiceLine(userId, text, how).catch((err) => log('error', { where: 'voice line', message: err.message }));
 function joinCall(channel) {
   if (call?.channel.id === channel.id) return;
   call?.leave();
-  call = new Call(channel, (userId, text, how) => onVoiceLine(userId, text, how).catch((err) => log('error', { where: 'voice line', message: err.message })), {
+  call = new Call(channel, lineIn, ears(channel));
+  settle(channel);
+}
+// Out loud in his app on this PC: the same as a call, with the PC's microphone and speakers. Not while he's in a Discord
+// call, which he went into because the owner is there.
+function joinDesk() {
+  if (call && !(call instanceof Desk)) return `${config.name} is in your Discord call (${call.channel.name}). Leave the call to talk to him here.`;
+  if (!call) { call = new Desk(lineIn, ears({ name: 'his app on this PC' })); settle(call.channel); }
+  return '';
+}
+function leaveDesk() { if (call instanceof Desk) leaveCall(); }
+function ears(channel) {
+  return {
     // Only the owner. Over his voice any words do it; while he's working without a sound, talk in the room doesn't call
     // it off, being told to stop does.
     stoppedBy: (userId) => (talk.live ? (isOwner(userId) && call?.aloud ? 'words' : '') : !isOwner(userId) ? '' : call?.aloud ? 'words' : busy() ? 'order' : ''),
@@ -165,7 +179,9 @@ function joinCall(channel) {
     onNothing: (userId) => talk.nothing(label(userId)),
     onAloud: () => talk.aloud(),
     onShort: (_userId, text) => brain.heardInRoom(config.ownerName, text, `voice call in ${channel.name}`),
-  });
+  };
+}
+function settle(channel) {
   call.onLeave = () => { if (call?.channel.id === channel.id) { talk.reset(); call = null; state.call = null; } };
   state.call = channel.name;
   talk.reset();
@@ -186,6 +202,11 @@ function say(text) {
 
 dashboard.setHooks({
   say,
+  desk: (on) => (on ? joinDesk() : (leaveDesk(), '')),
+  deskListen: (res) => { if (call instanceof Desk) call.listen(res); else { res.end(`${JSON.stringify({ off: true })}\n`); } },
+  deskHear: (sound) => { if (call instanceof Desk) call.hearing(sound); },
+  deskTold: (id, what) => { if (call instanceof Desk) call.told(id, what); },
+  atDesk: () => call instanceof Desk,
   talking: () => call?.talking,
   stopTalking: () => { const was = Boolean(call || appTurn); appTurn?.abort(); if (call) { stopVoice(); talk.hush(); } return was; },
 });

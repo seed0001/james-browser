@@ -32,7 +32,7 @@ function room({ disk = {}, mind = () => ({}), live = true, company = false } = {
   r.noise = (who = 'Travis') => { eng.sound(who); r.pass(300); eng.soundOver(who); r.pass(200); eng.nothing(who); };
   r.count = (what) => did.filter((d) => d.what === what).length;
   r.last = (what) => did.findLast((d) => d.what === what);
-  return r;
+  r.now = () => t; return r;
 }
 const talk = (d) => d.x.parts.map((p) => p.text).join(' ');
 
@@ -128,4 +128,9 @@ check('a tag cut short is not left in the words', withoutNext('Fine. <next aft')
   const r2 = room({ mind: (w, x, rm) => { useTool(rm.eng, { they_said: 'give_me_longer', always: true }, 'Travis'); return { say: 'Done.' }; } }); r2.say('Always give me longer to finish.'); r2.pass(9000); check('one that did it: not twice', r2.eng.about('Travis').addedMs === 700); }
 { const YES = ['Chris, hand me that wrench on the bench.', 'Hey Chris, did you lock the truck?', 'Chris, are you hungry?'], NO = ['Tuesday, probably.', 'Duke, a big brown lab.', 'He is a big brown lab named Duke.', 'Yeah, can you look that up?', 'Okay, what about Friday?', 'James, ask Chris what time it is.', 'Chris has one, James.'];
   check('a line that calls somebody else is not for it', YES.every((x) => toSomebodyElse(x, ['James']) && toSomebodyElse(x, ['James'], ['Chris'])), YES.filter((x) => !toSomebodyElse(x, ['James'])).join(' / ')); check('an answer is', !NO.some((x) => toSomebodyElse(x, ['James']) || toSomebodyElse(x, ['James'], ['Travis', 'Chris'])), NO.filter((x) => toSomebodyElse(x, ['James']) || toSomebodyElse(x, ['James'], ['Travis', 'Chris'])).join(' / ')); }
+{ const r = room(); r.eng.sound('Travis'); r.pass(1500); r.eng.soundOver('Travis'); r.pass(500); r.eng.sound('Travis'); r.pass(700);
+  r.eng.heard('Travis', 'I have been thinking about the old truck.', { start: r.now() - 2700, end: r.now() - 1200 }); r.pass(3000);
+  check('words written out late, while he has already gone on: no answer until he stops', r.count('answer') === 0 && r.eng.state === 'listening', `${r.count('answer')} ${r.eng.state}`);
+  r.eng.soundOver('Travis'); r.pass(400); r.eng.heard('Travis', 'and whether to sell it.', { start: r.now() - 3400, end: r.now() - 400 }); r.pass(6000);
+  check('then one answer, to all of it', r.count('answer') === 1 && /truck.*sell/.test(talk(r.last('answer'))), talk(r.last('answer'))); }
 const total = performance.now(); console.log(failed ? `\n${failed} failed` : `\nAll passed (${Math.round(total)} ms)`); process.exit(failed ? 1 : 0);

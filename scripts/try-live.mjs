@@ -72,7 +72,48 @@ const st = () => api('/api/status');
 const done = async (n, ms) => { const ok = await until(() => turns().length > n, ms); await until(async () => { const s = await st(); return !s.talking && !s.thinking; }, 60000); return ok ? turns().at(-1) : null; };
 const show = (who, t, e) => say(`     ${who}: ${t}\n     James: ${e ? e.text || '(nothing)' : '(not asked)'}${e?.firstSentenceMs ? `  [${e.firstSentenceMs} ms]` : ''}`);
 let n, e; const part = (p) => !only || only === p;
+// ---- Out loud in his app (src/voice/desk.js): this stands in for the app, its microphone and its speakers ----
+const desk = { clips: [], playing: null, stopped: 0, back: false };
+async function deskOpen() {
+  await api('/api/desk', { on: true });
+  const res = await fetch(`http://127.0.0.1:${P + 2}/api/desk/listen`, { headers: { 'x-key': 'k' } });
+  (async () => { let rest = ''; for await (const c of res.body) { rest += Buffer.from(c).toString(); let i; while ((i = rest.indexOf('\n')) >= 0) { const m = JSON.parse(rest.slice(0, i)); rest = rest.slice(i + 1); deskGot(m); } } })().catch(() => {});
+}
+const told = (id, what) => api('/api/desk/told', { id, what });
+function deskGot(m) {
+  if (m.stop && desk.playing?.id === m.stop) { clearTimeout(desk.playing.t); desk.playing = null; desk.stopped++; }
+  if (!m.clip) return;
+  const audio = Buffer.from(m.audio, 'base64'); desk.clips.push(audio.length);
+  told(m.clip, 'playing'); desk.playing = { id: m.clip, audio, at: Date.now(), t: setTimeout(() => { desk.playing = null; told(m.clip, 'ended'); }, audio.length / 192) };
+}
+const mono = (st) => { const out = Buffer.alloc(st.length / 2); for (let i = 0; i * 4 < st.length; i++) out.writeInt16LE(st.readInt16LE(i * 4), i * 2); return out; };
+// Said into the microphone at the speed of talk, a tenth of a second at a time, with quiet before and after.
+async function deskSays(text, { loud = 1 } = {}) {
+  let sound = mono(trim(await pcm(text))); if (loud !== 1) for (let i = 0; i < sound.length; i += 2) sound.writeInt16LE(Math.round(sound.readInt16LE(i) * loud), i);
+  sound = Buffer.concat([Buffer.alloc(9600 * 3), sound, Buffer.alloc(9600 * 12)]); const began = Date.now();
+  for (let i = 0, k = 0; i < sound.length; i += 9600, k++) { const wait = began + k * 100 - Date.now(); if (wait > 0) await sleep(wait); await fetch(`http://127.0.0.1:${P + 2}/api/desk/hear`, { method: 'POST', headers: { 'x-key': 'k' }, body: sound.subarray(i, i + 9600) }); }
+  return Date.now();
+}
 try {
+  if (only === 'desk') {
+  const r = await api('/api/desk', { on: true }); check('not while he is in your Discord call', /Discord call/.test(r.error ?? ''), JSON.stringify(r));
+  W.client.emit('VoiceStateUpdate', { id: '1', channel }, { id: '1', channel: null }); await sleep(300);
+  await deskOpen(); check('talking out loud in the app switches on', (await st()).desk === true && (await st()).call);
+  await api('/api/conversation', { set: { live: false } });
+  n = turns().length; await deskSays('I wonder if it will rain later today.'); await sleep(5000); check('live conversation off: without his name, not answered', turns().length === n);
+  n = turns().length; await deskSays('James, what color is the sky?'); e = await done(n); show('Travis, out loud', 'James, what color is the sky?', e); check('with his name: answered out loud in the app', e?.text && desk.clips.length > 0, desk.clips);
+  await api('/api/conversation', { set: { live: true, speakUpMs: 600000, speakUpMaxMs: 600000 } });
+  n = turns().length; await deskSays('I have been thinking about the old truck, and whether to sell it.'); e = await done(n); show('Travis, out loud', '… the old truck …', e); check('live conversation on: answered with no name', /truck/i.test(e?.heard ?? ''), JSON.stringify(log().filter((x) => ['heard', 'blip', 'talk', 'hushed'].includes(x.type)).slice(-8).map((x) => [x.type, x.text ?? x.message, x.ms])));
+  // His own voice back into the microphone, as from the speakers, while he talks: nothing.
+  n = turns().length; const stopped = desk.stopped; await deskSays('Tell me a long story about a lighthouse keeper, at least ten sentences.'); await until(() => desk.playing, 30000);
+  if (desk.playing) { const own = desk.playing.audio, back = mono(own.subarray(0, Math.min(own.length, 192 * 2500))); for (let i = 0; i < back.length; i += 2) back.writeInt16LE(Math.round(back.readInt16LE(i) * 0.6), i);
+    for (let i = 0; i < back.length; i += 9600) { await fetch(`http://127.0.0.1:${P + 2}/api/desk/hear`, { method: 'POST', headers: { 'x-key': 'k' }, body: back.subarray(i, i + 9600) }); await sleep(100); } await fetch(`http://127.0.0.1:${P + 2}/api/desk/hear`, { method: 'POST', headers: { 'x-key': 'k' }, body: Buffer.alloc(9600 * 15) }); await sleep(1500); }
+  check('his own voice coming back is not taken as someone talking', desk.stopped === stopped && (await st()).talking, `stopped ${desk.stopped - stopped} ${JSON.stringify(log().slice(-14).map((x) => [x.type, x.text ?? x.message ?? x.why, x.ms]))}`);
+  await deskSays('Okay hold up, what was his name?'); check('talked over in the app, he stops', await until(() => desk.stopped > stopped, 8000));
+  e = await done(n + 1); show('Travis, out loud', 'Okay hold up, what was his name?', e);
+  await api('/api/desk', { on: false }); check('and switches off', (await st()).desk === false && !(await st()).call);
+  }
+  if (only === 'desk') throw Object.assign(new Error('done'), { fine: true });
   if (part('talk')) {
   n = turns().length; await speaks('James, turn live conversation on.'); e = await done(n); show('Travis', 'James, turn live conversation on.', e); check('switched on by asking', (await st()).live === true);
   }
@@ -103,7 +144,7 @@ try {
   }
   const all = turns().map((x) => x.text).join(' '); check('no tag or note was ever said', !/<|next after|sense of time/i.test(all)); const errors = log().filter((x) => x.type === 'error'); for (const x of log().filter((l) => l.type === 'talk')) say(`     engine: ${x.message}`); check('no errors', !errors.length, errors.map((x) => `${x.where}: ${x.message}`).join(' | '));
   const reads = log().filter((x) => x.type === 'model'); say(`     model used ${reads.length} times, reading ${reads.map((x) => `${x.read} in ${(x.readMs / 1000).toFixed(1)}s`).join(', ')}; first sentence after ${turns().filter((x) => x.firstSentenceMs).map((x) => x.firstSentenceMs).join(', ')} ms`);
-} catch (err) { failed++; say(err.stack); }
+} catch (err) { if (!err.fine) { failed++; say(err.stack); } }
 say(failed ? `\n${failed} failed` : '\nAll passed'); process.exitCode = failed ? 1 : 0;
 process.on('exit', () => { try { rmSync(dir, { recursive: true, force: true }); } catch {} });
 process.emit('SIGTERM'); // his own way of going down: the model goes with him

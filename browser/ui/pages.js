@@ -52,6 +52,7 @@ const on = () => S?.run.state === 'on';
 function livePage() {
   const feed = el('div', { id: 'feed' }), words = area('', { rows: 1, placeholder: `Talk to ${S.james}`, id: 'say' });
   const stop = btn('Stop', () => api('POST', '/api/stop-talking'), ''); stop.id = 'stop';
+  const mic = btn('', () => (VOICE.on ? voiceOff() : voiceOn()), 'mic'); mic.id = 'mic';
   const send = async () => {
     const t = words.value.trim(); if (!t || !on()) return;
     words.value = ''; J.echo = t; drawFeed(true);
@@ -59,8 +60,8 @@ function livePage() {
     J.echo = ''; await poll();
   };
   words.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
-  body.replaceChildren(el('div', { className: 'live' }, el('div', { id: 'facts' }), feed, el('div', { className: 'talk' }, words, btn('Send', send, 'go'), stop)));
-  drawFeed(true); drawStats(); if (on()) words.focus();
+  body.replaceChildren(el('div', { className: 'live' }, el('div', { id: 'facts' }), feed, el('div', { className: 'talk' }, mic, words, btn('Send', send, 'go'), stop)));
+  drawMic(); drawFeed(true); drawStats(); if (on()) words.focus();
 }
 function entry(e) {
   const t = el('time', { textContent: clock(e.time) }), line = (cls, ...kids) => el('div', { className: `ev ${cls}` }, t, el('div', {}, ...kids)), b = (x) => el('b', { textContent: `${x} ` });
@@ -91,16 +92,76 @@ function drawStats() {
 let polling = false;
 async function poll() {
   if (polling || !S) return; polling = true;
+  if (!on() && VOICE.on) voiceStop();
   try {
     if (!on()) { if (J.status) { J.status = null; drawChip(); drawStats(); } return; }
     const was = JSON.stringify([J.status?.thinking, J.status?.saying]);
-    J.status = await api('GET', '/api/status'); drawChip(); drawStats();
+    J.status = await api('GET', '/api/status'); drawChip(); drawStats(); drawMic();
     const more = await api('GET', `/api/log?after=${J.after}`);
     if (more.length) { J.after = more.at(-1).time; J.feed = [...J.feed, ...more].slice(-300); if (J.echo && more.some((e) => e.type === 'turn' && e.heard === J.echo)) J.echo = ''; }
     if (more.length || was !== JSON.stringify([J.status.thinking, J.status.saying])) drawFeed();
   } catch { /* he is going down or coming up; the next look says so */ } finally { polling = false; }
 }
 setInterval(poll, 700);
+
+// ---- Talking to him out loud: this PC's microphone and speakers (src/voice/desk.js does the rest, as in a call) ----
+// Kept going whatever page is open. His sentences come one at a time and are played here, so the microphone's echo
+// cancelling hears them as the PC's own sound.
+const VOICE = { on: false, starting: false, ctx: null, mic: null, node: null, gather: [], have: 0, playing: null, why: '' };
+function drawMic() {
+  const b = $('mic'); if (!b) return;
+  b.textContent = VOICE.starting ? 'Starting…' : VOICE.on ? 'Listening' : 'Talk out loud';
+  b.classList.toggle('on', VOICE.on); b.disabled = VOICE.starting || !on();
+  b.title = VOICE.on ? `${S.james} hears you through this PC's microphone and answers out loud. ${J.status?.live ? 'Live conversation is on: no name needed.' : `Say "${S.james}" for him to answer, or turn live conversation on.`} Click to stop.` : `Talk to ${S.james} out loud, here at the PC`;
+}
+function voiceSays(m) { J.feed.push({ type: 'error', time: Date.now(), where: 'Talking out loud', message: m }); drawFeed(true); }
+async function voiceOn() {
+  if (VOICE.on || VOICE.starting) return; VOICE.starting = true; drawMic();
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+      .catch((err) => { throw new Error(err.name === 'NotAllowedError' ? 'Windows isn\'t letting apps use the microphone. Turn on Settings > Privacy & security > Microphone > "Let desktop apps access your microphone".' : err.name === 'NotFoundError' ? 'No microphone was found on this PC.' : `The microphone didn't start (${err.message}).`); });
+    await jam('desk', true);
+    const ctx = new AudioContext({ sampleRate: 48000 }); await ctx.resume();
+    const src = ctx.createMediaStreamSource(mic);
+    const take = (block) => { // 48 kHz floats -> a tenth of a second of 16-bit, then on to him
+      VOICE.gather.push(block); VOICE.have += block.length; if (VOICE.have < 4800) return;
+      const out = new Int16Array(VOICE.have); let i = 0;
+      for (const b of VOICE.gather.splice(0)) for (const s of b) out[i++] = Math.max(-32768, Math.min(32767, Math.round(s * 32767)));
+      VOICE.have = 0; window.browser.desk.hear(out.buffer);
+    };
+    try { await ctx.audioWorklet.addModule('mic.js'); VOICE.node = new AudioWorkletNode(ctx, 'mic'); VOICE.node.port.onmessage = (e) => take(e.data); }
+    catch { VOICE.node = ctx.createScriptProcessor(2048, 1, 1); VOICE.node.onaudioprocess = (e) => take(e.inputBuffer.getChannelData(0).slice()); }
+    const mute = ctx.createGain(); mute.gain.value = 0; // the microphone isn't played back
+    src.connect(VOICE.node).connect(mute).connect(ctx.destination);
+    Object.assign(VOICE, { on: true, ctx, mic });
+  } catch (err) { voiceSays(err.message); voiceStop(); } finally { VOICE.starting = false; drawMic(); }
+}
+function voiceStop() {
+  VOICE.on = false; VOICE.playing?.src.stop(); VOICE.playing = null;
+  VOICE.mic?.getTracks().forEach((t) => t.stop()); VOICE.ctx?.close().catch(() => {}); Object.assign(VOICE, { ctx: null, mic: null, node: null, gather: [], have: 0 });
+  drawMic();
+}
+async function voiceOff() { voiceStop(); await jam('desk', false).catch(() => {}); }
+// A sentence of his: played, and he's told when it began and ended.
+async function play({ clip: id, raw, audio }) {
+  const told = (what) => window.browser.desk.told(id, what);
+  if (!VOICE.ctx) return told('failed');
+  try {
+    const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+    let buf;
+    if (raw) { const s = new Int16Array(bytes.buffer, 0, bytes.length >> 1), n = s.length >> 1; buf = VOICE.ctx.createBuffer(2, n, 48000); const l = buf.getChannelData(0), r = buf.getChannelData(1); for (let i = 0; i < n; i++) { l[i] = s[i * 2] / 32768; r[i] = s[i * 2 + 1] / 32768; } }
+    else buf = await VOICE.ctx.decodeAudioData(bytes.buffer);
+    if (!VOICE.ctx) return told('failed');
+    const src = VOICE.ctx.createBufferSource(); src.buffer = buf; src.connect(VOICE.ctx.destination);
+    VOICE.playing = { id, src }; src.onended = () => { if (VOICE.playing?.id === id) VOICE.playing = null; told('ended'); };
+    src.start(); told('playing');
+  } catch (err) { console.error('his voice', err); told('failed'); }
+}
+window.browser.desk.on((m) => {
+  if (m.clip) play(m);
+  else if (m.stop && VOICE.playing?.id === m.stop) { const p = VOICE.playing; VOICE.playing = null; p.src.onended = null; p.src.stop(); }
+  else if (m.off && VOICE.on) { voiceStop(); voiceSays(J.status?.call && !J.status?.desk ? `${S.james} went into your Discord call, so talking out loud here stopped.` : `Talking out loud stopped: ${S.james} isn't there.`); }
+});
 
 // ---- Memory ----
 async function memoryPage() {

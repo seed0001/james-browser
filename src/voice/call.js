@@ -2,6 +2,7 @@ import {
   joinVoiceChannel, createAudioPlayer, createAudioResource, entersState, AudioPlayerStatus, VoiceConnectionStatus,
   EndBehaviorType, NoSubscriberBehavior, StreamType,
 } from '@discordjs/voice';
+import { EventEmitter } from 'node:events';
 import OpusScript from 'opusscript';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -13,7 +14,7 @@ import { speak } from './speech.js';
 const MS = 192;       // bytes in a thousandth of a second of sound (48 kHz stereo 16-bit)
 const PAUSE = 300;    // after this much silence, what was said so far is checked, without waiting for the line to end
 const AGAIN = 300;    // and while they go on talking, each time this much more has been said
-const LIVE_PAUSE = 450, LIVE_SHORTEST = 220; // live conversation: the engine decides when a person is done, so stretches are short and "yeah" counts
+export const LIVE_PAUSE = 450, LIVE_SHORTEST = 220; // live conversation: the engine decides when a person is done, so stretches are short and "yeah" counts
 const SHORTEST = 180; // less voice than this is a click or a breath, never a word
 
 // Being in a voice call: hearing each person (one stretch of speech at a time, ended by a short silence) and speaking
@@ -41,12 +42,19 @@ export class Call {
     this.saying = '';      // what he's answering, for what a line said meanwhile means
     this.hearingNow = 0;   // speech being turned into words
     this.gen = 0;          // bumped when talking is stopped: queued audio from before is dropped
-    this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Play } });
+    this.player = this.makePlayer();
     this.player.on(AudioPlayerStatus.Idle, () => { this.lastAloud = Date.now(); this.playing = false; this.next(); this.settled(); });
     this.player.on(AudioPlayerStatus.Playing, () => { if (this.playing) this.onAloud(); });
     this.player.on('error', (err) => { log('error', { where: 'voice player', message: err.message }); this.playing = false; this.next(); });
     this.connect();
   }
+
+  makePlayer() { return createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Play } }); }
+  // What a sentence's sound is played as. (desk.js plays it in the app instead.)
+  resourceOf(stream) { return createAudioResource(stream, { inputType: stream.raw ? StreamType.Raw : StreamType.OggOpus }); }
+  // What was written out of what was heard, less anything that was his own voice coming back (only in the app, where
+  // he comes out of the same room's speakers).
+  notOwn(text) { return text; }
 
   connect() {
     this.connection = joinVoiceChannel({ channelId: this.channel.id, guildId: this.channel.guild.id, adapterCreator: this.channel.guild.voiceAdapterCreator, selfDeaf: false, selfMute: false });
@@ -65,13 +73,25 @@ export class Call {
     const member = this.channel.guild.members.cache.get(userId);
     if (member?.user.bot) return;
     this.listening.add(userId);
-    const live = Boolean(this.live?.()), began = Date.now(); let lastAt = began;
-    if (live) this.onSound(userId);
+    const live = Boolean(this.live?.());
     const opus = this.connection.receiver.subscribe(userId, { end: { behavior: EndBehaviorType.AfterSilence, duration: live ? LIVE_PAUSE : config.voice.silenceMs } });
     // Each packet decoded on its own: one bad packet (the first ones of a call often are) is skipped, not fatal.
-    const decoder = new OpusScript(48000, 2, OpusScript.Application.AUDIO);
+    const decoder = new OpusScript(48000, 2, OpusScript.Application.AUDIO), sound = new EventEmitter();
+    let bad = 0, over = false;
+    const end = () => { if (over) return; over = true; try { decoder.delete(); } catch {} if (bad) log('voice', { message: `skipped ${bad} bad audio packet(s)` }); sound.emit('end'); };
+    opus.on('data', (packet) => { let pcm; try { pcm = Buffer.from(decoder.decode(packet)); } catch { bad++; return; } sound.emit('data', pcm); });
+    opus.once('end', end);
+    opus.once('close', end);
+    opus.on('error', (err) => { log('error', { where: 'voice receive', message: err.message }); end(); });
+    this.take(userId, member, sound, live);
+  }
+
+  // One stretch of somebody's speech, as 48 kHz stereo 16-bit sound ('data'), until it ends ('end').
+  take(userId, member, sound, live) {
+    const began = Date.now(); let lastAt = began;
+    if (live) this.onSound(userId);
     const chunks = [];
-    let size = 0, bad = 0, finished = false, pause = null, checking = null, stopped = '', from = -1, looked = 0;
+    let size = 0, finished = false, pause = null, checking = null, stopped = '', from = -1, looked = 0;
     // While he's talking: real words, for long enough, stop him, even before the line is finished. A noise isn't words,
     // so it changes nothing. Only what's said over him counts, not what was said before he began.
     const check = () => {
@@ -83,7 +103,7 @@ export class Call {
       if (ms < SHORTEST) return null;
       return checking = transcribeShort(over).then((text) => {
         const now = this.stoppedBy(userId);
-        if (!text || !now || !(hush(text) || (now === 'words' && by === 'words' && ms >= config.voice.overMs))) return;
+        if (!text || !now || !this.notOwn(text) || !(hush(text) || (now === 'words' && by === 'words' && ms >= config.voice.overMs))) return;
         stopped = text; this.onStop(text);
       }).catch((err) => log('error', { where: 'hearing', message: err.message })).finally(() => { checking = null; });
     };
@@ -91,8 +111,6 @@ export class Call {
       if (finished) return;
       finished = true;
       clearTimeout(pause);
-      try { decoder.delete(); } catch {}
-      if (bad) log('voice', { message: `skipped ${bad} bad audio packet(s)` });
       this.listening.delete(userId);
       const pcm = Buffer.concat(chunks, size);
       const span = speechSpan(pcm), spokenMs = span.to - span.from, shortest = live ? LIVE_SHORTEST : config.voice.minMs;
@@ -108,22 +126,20 @@ export class Call {
       const t0 = Date.now();
       this.hearingNow++;
       try {
-        const text = await transcribe(pcm, shortest);
+        const text = this.notOwn(await transcribe(pcm, shortest));
         // When it was said (not when it was written out), and how the voice ended.
         const end = lastAt - Math.max(0, pcm.length / MS - span.to);
         if (text) { log('heard', { who: member?.displayName ?? userId, text, sttMs: Date.now() - t0 }); this.onLine(userId, text, live ? { start: Math.min(end, began + span.from), end, voicedMs: spokenMs, cadence: cadenceOf(toMono16k(pcm.subarray(0, Math.ceil(span.to) * MS))) } : null); }
         else if (live) this.onNothing(userId);
       } catch (err) { log('error', { where: 'hearing', message: err.message }); if (live) this.onNothing(userId); } finally { this.hearingNow--; }
     };
-    opus.on('data', (packet) => {
+    sound.on('data', (pcm) => {
       lastAt = Date.now();
-      try { const pcm = Buffer.from(decoder.decode(packet)); chunks.push(pcm); size += pcm.length; } catch { bad++; }
+      chunks.push(pcm); size += pcm.length;
       clearTimeout(pause); pause = setTimeout(check, PAUSE);
       if (size - looked >= AGAIN * MS) check();
     });
-    opus.once('end', done);
-    opus.once('close', done);
-    opus.on('error', (err) => { log('error', { where: 'voice receive', message: err.message }); done(); });
+    sound.once('end', done);
   }
 
   // A sentence to say; its audio starts being fetched now.
@@ -146,7 +162,7 @@ export class Call {
     // A sound began while its audio was being fetched: it goes back to the front of the line.
     if (this.held) { this.playing = false; this.queue.unshift({ ...item, audio: Promise.resolve(stream) }); return; }
     this.spoken.push(item.text);
-    this.player.play(createAudioResource(stream, { inputType: stream.raw ? StreamType.Raw : StreamType.OggOpus }));
+    this.player.play(this.resourceOf(stream));
   }
 
   get talking() { return this.playing || this.queue.length > 0; }

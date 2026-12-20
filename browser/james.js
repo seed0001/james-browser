@@ -136,12 +136,37 @@ async function sample() {
 }
 
 const ASK = {
-  call, settings, models, start, stop, restart, sample, save,
+  call, desk, settings, models, start, stop, restart, sample, save,
   discord: (token) => discord(token || undefined),
   async chooseModel() { const { filePaths: [p] } = await dialog.showOpenDialog(hooks.win(), { title: 'Choose a model', defaultPath: MODEL_DIRS.find((d) => existsSync(d)), filters: [{ name: 'Models', extensions: ['gguf'] }], properties: ['openFile'] }); return p ?? null; },
 };
+// ---- Talking out loud in his app (src/voice/desk.js): the page's microphone goes to him, his voice comes back to it ----
+let deskOn = 0; // which time it was switched on; a stream from an earlier time stops
+async function desk(on) {
+  const me = ++deskOn;
+  await call('POST', '/api/desk', { on: Boolean(on) });
+  if (!on) return true;
+  const res = await fetch(`${API()}/api/desk/listen`, { headers: { 'x-key': key } });
+  const tell = (m) => { const w = hooks.win(); if (w && !w.isDestroyed()) w.webContents.send('desk', m); };
+  (async () => {
+    let rest = '';
+    try { for await (const c of res.body) { if (me !== deskOn) break; rest += Buffer.from(c).toString('utf8'); let i; while ((i = rest.indexOf('\n')) >= 0) { const line = rest.slice(0, i); rest = rest.slice(i + 1); if (line) tell(JSON.parse(line)); } } } catch { /* he stopped, or it was switched off */ }
+    if (me === deskOn) tell({ off: true });
+  })();
+  return true;
+}
+let sound = [], sending = false;
+async function hear() { // a tenth of a second at a time, in order
+  if (sending || !sound.length) return; sending = true;
+  const body = Buffer.concat(sound.splice(0));
+  try { await fetch(`${API()}/api/desk/hear`, { method: 'POST', headers: { 'x-key': key, 'Content-Type': 'application/octet-stream' }, body }); } catch { /* he is going down; the stream says so */ }
+  sending = false; if (sound.length) hear();
+}
+
 export function wire(h) {
   hooks = h;
+  ipcMain.on('desk-hear', (e, buf) => { if (hooks.fromHeader(e) && buf?.byteLength && buf.byteLength <= 96_000) { sound.push(Buffer.from(buf)); hear(); } });
+  ipcMain.on('desk-told', (e, id, what) => { if (hooks.fromHeader(e)) call('POST', '/api/desk/told', { id: Number(id), what: String(what) }).catch(() => {}); });
   ipcMain.handle('james', async (e, what, ...a) => {
     if (!hooks.fromHeader(e) || !Object.hasOwn(ASK, what)) return { error: 'no' };
     try { return { value: await ASK[what](...a) }; } catch (err) { return { error: err.message }; }

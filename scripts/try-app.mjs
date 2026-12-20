@@ -14,6 +14,12 @@ if (!process.versions.electron) {
   for (const f of ['history.json', 'memory.json']) try { copyFileSync(path.join(ROOT, 'data', f), path.join(dir, f)); } catch {}
   const db = new DatabaseSync(path.join(ROOT, 'data', 'mind.db'), { readOnly: true }); db.exec(`VACUUM INTO '${path.join(dir, 'mind.db').replace(/\\/g, '/')}'`); db.close();
   writeFileSync(path.join(dir, 'try.env'), '# kept comment\nBOT_NAME=James\nOWNER_NAME=Travis\n');
+  if (process.env.DESK) { // a microphone that says one line, then is quiet a while, over and over (Windows' voice)
+    const { pcm } = await import('../src/voice/windows-voice.js'), st = await pcm('James, what color is the sky?'), n = st.length / 4, quiet = 48000 * 6, w = Buffer.alloc(44 + (n + quiet) * 2);
+    w.write('RIFF', 0); w.writeUInt32LE(36 + (n + quiet) * 2, 4); w.write('WAVEfmt ', 8); w.writeUInt32LE(16, 16); w.writeUInt16LE(1, 20); w.writeUInt16LE(1, 22); w.writeUInt32LE(48000, 24); w.writeUInt32LE(96000, 28); w.writeUInt16LE(2, 32); w.writeUInt16LE(16, 34); w.write('data', 36); w.writeUInt32LE((n + quiet) * 2, 40);
+    for (let i = 0; i < n; i++) w.writeInt16LE(st.readInt16LE(i * 4), 44 + i * 2);
+    writeFileSync(process.env.DESK_WAV = path.join(dir, 'mic.wav'), w);
+  }
   const r = spawnSync(exe, [me, '--quiet'], { env: { ...process.env, ATLAS_DATA: dir, ATLAS_ENV: path.join(dir, 'try.env'), DASHBOARD_PORT: '4799', ATLAS_SLOT: '1', LAYA: 'off' }, encoding: 'utf8', timeout: 112_000 });
   console.log(r.stdout.replace(/^\s*\n/gm, '')); if (r.status !== 0) console.log(`ended with ${r.status ?? r.signal}\n${r.stderr.slice(-2500)}`);
   await new Promise((ok) => setTimeout(ok, 1500));
@@ -22,6 +28,7 @@ if (!process.versions.electron) {
 }
 
 const { app, desktopCapturer } = await import('electron');
+if (process.env.DESK_WAV) for (const [k, v] of [['use-fake-device-for-media-stream'], ['use-fake-ui-for-media-stream'], ['use-file-for-fake-audio-capture', process.env.DESK_WAV]]) app.commandLine.appendSwitch(k, v);
 const M = await import('../browser/main.js'), james = await import('../browser/james.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), envFile = process.env.ATLAS_ENV;
 let failed = 0;
@@ -39,6 +46,18 @@ app.whenReady().then(async () => {
   const t0 = Date.now(), up = await until(() => james.run.state === 'on' || james.run.state === 'failed', 60_000);
   check(`he starts without Discord (${((Date.now() - t0) / 1000).toFixed(0)} s)`, up && james.run.state === 'on', `${james.run.state} ${james.run.note}\n${readFileSync(path.join(ROOT, 'logs', 'james.log'), 'utf8').slice(-800)}`);
   if (james.run.state !== 'on') throw new Error('nothing more can be checked');
+  if (process.env.DESK) { // talking to him out loud in the window (DESK=1): the microphone above, his voice played in the page
+    await press('Live'); await sleep(800); await ui(`document.getElementById('mic').click()`);
+    check('"Talk out loud" switches on', await until(() => ui('return VOICE.on'), 10_000) && (await james.call('GET', '/api/status')).desk, await ui('return JSON.stringify(J.feed.slice(-2))'));
+    const t1 = Date.now(); let heard = null;
+    await until(async () => { const l = await james.call('GET', '/api/log?after=0'); heard = l.find((e) => e.type === 'turn' && /his app/.test(e.where)); return heard; }, 60_000);
+    check(`hears the microphone and answers (${((Date.now() - t1) / 1000).toFixed(0)} s)`, heard, JSON.stringify((await james.call('GET', '/api/log?after=0')).filter((e) => /heard|blip|error|voice/.test(e.type)).slice(-6)));
+    if (heard) console.log(`     heard: ${heard.heard}\n     James: ${heard.text}`);
+    check('his voice plays in the window', await until(() => ui('return Boolean(VOICE.playing)'), 30_000));
+    await shot('talking'); await ui(`document.getElementById('mic').click()`); await sleep(800);
+    check('and switches off', !(await ui('return VOICE.on')) && !(await james.call('GET', '/api/status')).desk);
+    app.on('quit', () => { if (failed) app.exit(1); }); M.does.quit(); return;
+  }
   if (process.env.MODEL) { // the other half, on its own: changing his model from the page (MODEL=part of its name)
     await press('Model'); await sleep(900);
     await ui(`[...document.querySelectorAll('.row.card')].find((r) => r.textContent.includes(${JSON.stringify(process.env.MODEL)})).querySelector('button').click()`);

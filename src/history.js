@@ -16,7 +16,7 @@ function load() {
   } catch { return []; }
 }
 
-function save() {
+export function save() {
   const tmp = `${FILE}.tmp`;
   writeFileSync(tmp, JSON.stringify(messages, null, 1));
   renameSync(tmp, FILE);

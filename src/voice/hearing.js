@@ -68,9 +68,11 @@ export function loadLocal() {
 
 // How long the person actually spoke: 48 kHz stereo 16-bit PCM, counted from the first voiced 20 ms frame to the
 // last, ignoring leading/trailing silence. Blips and noise under two seconds never reach transcription.
-export function speechDurationMs(pcm, threshold = 0.012) {
+export function speechDurationMs(pcm, threshold) { const { from, to } = speechSpan(pcm, threshold); return to - from; }
+// Where in it the talk is, in thousandths of a second.
+export function speechSpan(pcm, threshold = 0.012) {
   const totalFrames = Math.floor(pcm.length / 4);
-  if (!totalFrames) return 0;
+  if (!totalFrames) return { from: 0, to: 0 };
   const frameFrames = 960; // 20 ms at 48 kHz
   let first = -1, last = -1;
   for (let start = 0; start < totalFrames; start += frameFrames) {
@@ -86,8 +88,7 @@ export function speechDurationMs(pcm, threshold = 0.012) {
       last = end;
     }
   }
-  if (first < 0) return 0;
-  return Math.min(totalFrames / 48, (last - first) / 48);
+  return first < 0 ? { from: 0, to: 0 } : { from: first / 48, to: last / 48 };
 }
 
 // The same for something short said while he's talking, to see if it tells him to stop. Always on this PC: quick, and it
@@ -98,8 +99,8 @@ export async function transcribeShort(pcm) {
 }
 
 // Words in one stretch of speech, or '' for none.
-export async function transcribe(pcm) {
-  if (speechDurationMs(pcm) < config.voice.minMs) return '';
+export async function transcribe(pcm, minMs = config.voice.minMs) {
+  if (speechDurationMs(pcm) < minMs) return '';
   const samples = toMono16k(pcm);
   if (config.groq.apiKey) {
     for (const model of config.groq.models) {

@@ -6,6 +6,8 @@ import * as brain from './brain.js';
 import { Call } from './voice/call.js';
 import { loadLocal } from './voice/hearing.js';
 import { hush } from './voice/hush.js';
+import { toSomebodyElse } from './voice/conversation.js';
+import { talk, setHooks as setTalkHooks } from './voice/live.js';
 import * as dashboard from './dashboard.js';
 import * as history from './history.js';
 import * as keeper from './keeper.js';
@@ -45,11 +47,12 @@ async function nameOf(guild, userId) {
 // Only a line with his name in it is for him, always; everything else is the room, and he never answers it.
 // While he is talking or working, the owner saying his name can also mean stop, carry on, or
 // something to add to what he's doing.
-async function onVoiceLine(userId, text) {
+async function onVoiceLine(userId, text, how = null) {
   const here = call;
   const who = await nameOf(here.channel.guild, userId);
   const owner = isOwner(userId);
   const where = `voice call in ${here.channel.name}`;
+  if (talk.live) { liveLine({ userId, who, owner, where, text, how: how ?? {} }); return; }
   // The owner telling him to be quiet, with his name or without: he stops, and doesn't answer it. With more said in the
   // same line he stops, and the line then counts like any other.
   const quiet = owner ? hush(text) : '';
@@ -65,6 +68,59 @@ async function onVoiceLine(userId, text) {
   startVoice({ who, owner, where, text });
 }
 
+// ---- Live conversation ---- (conversation.js decides when; switched on and off by asking him, or on his Conversation page)
+// Alone with the owner, no name is needed. With anyone else in the call, everyone has to say it, the owner too;
+// what is said without it is the room. Two ways round that: going on with what they were telling him, or
+// answering him right after he spoke to them, which his model judges and says nothing if it wasn't for him.
+const company = () => (call?.channel.members?.filter((m) => !m.user.bot).size ?? 0) > 1;
+const label = (userId) => (isOwner(userId) ? config.ownerName : call?.channel.guild.members.cache.get(userId)?.displayName ?? 'Someone');
+function liveLine({ userId, who, owner, where, text, how }) {
+  const key = label(userId), quiet = owner ? hush(text) : '';
+  if (quiet) { stopVoice(text); talk.hush(); }
+  if (quiet === 'only') { talk.nothing(key); brain.heardInRoom(who, text, where); return; }
+  const needed = (company() || !owner) && !NAME.test(text);
+  const people = [...(call?.channel.members?.filter((m) => !m.user.bot && m.id !== userId).values() ?? [])].flatMap((m) => [label(m.id), m.displayName]);
+  const follows = needed && !toSomebodyElse(text, [config.name], people) ? talk.follows(key, how.start) : '';
+  if (needed && !follows) { talk.nothing(key, { between: true }); brain.heardInRoom(who, text, where); return; }
+  talk.heard(key, text, { ...how, maybe: follows === 'maybe' });
+}
+function startLive({ parts = null, wake = '' }) {
+  if (!call) { talk.reset(); return; }
+  const here = call, who = parts?.at(-1).who ?? config.ownerName, where = `voice call in ${here.channel.name}`;
+  const turn = { ctrl: new AbortController(), text: parts?.map((p) => p.text).join(' ') ?? '', more: [], live: true };
+  turns.add(turn);
+  queue(async () => {
+    turns.delete(turn);
+    // Called off before he got to it: what was said is still kept.
+    if (turn.ctrl.signal.aborted || call !== here) { for (const p of parts ?? []) brain.heardInRoom(p.who, p.text, where); return; }
+    voiceTurn = turn; here.newAnswer();
+    let said = '';
+    try {
+      said = await brain.answer({ who, where, parts, wake, text: turn.text, owner: (parts ?? []).every((p) => p.who === config.ownerName), signal: turn.ctrl.signal, work: turn, onSentence: (s) => { if (!turn.ctrl.signal.aborted) here.say(s); } });
+    } catch (err) { log('error', { where: 'voice turn', message: err.message }); }
+    if (turn.ctrl.signal.aborted) brain.onlyHeard(turn.kept, turn.heard ?? '');
+    else { turn.written = true; afterVoice(here, turn, said); }
+    if (voiceTurn === turn && !here.talking) voiceTurn = null;
+  });
+}
+// The people in the call he called by name: one of them may be about to answer him.
+const namedIn = (here, said) => [...(here.channel.members?.filter((m) => !m.user.bot).values() ?? [])].map((m) => label(m.id)).filter((name) => { const first = name.split(/\s+/)[0]; return first.length > 1 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(String(said ?? '')); });
+// Everything he had to say has been heard (or he chose to say nothing): the engine takes it from there.
+function afterVoice(here, turn, said) {
+  here.quiet().then(() => {
+    if (voiceTurn === turn) voiceTurn = null;
+    if (!turn.ctrl.signal.aborted && call === here) talk.finished(turn.next ?? null, { silent: !String(said ?? '').trim(), named: namedIn(here, said) });
+  });
+}
+setTalkHooks({
+  company,
+  respond: ({ parts }) => startLive({ parts }),
+  wake: (note) => startLive({ wake: note }),
+  cancel: () => stopVoice(),
+  hold: (on) => call?.hold(on),
+  dropped: (parts) => { if (call) for (const p of parts) brain.heardInRoom(p.who, p.text, `voice call in ${call.channel.name}`); },
+});
+
 function startVoice({ who, owner, where, text }) {
   const turn = { ctrl: new AbortController(), text, more: [] };
   turns.add(turn);
@@ -79,6 +135,7 @@ function startVoice({ who, owner, where, text }) {
       await brain.answer({ who, where, text, owner, signal: turn.ctrl.signal, work: turn, onSentence: (s) => { if (!turn.ctrl.signal.aborted) here.say(s); } });
     } catch (err) { log('error', { where: 'voice turn', message: err.message }); }
     if (voiceTurn === turn) voiceTurn = null;
+    if (talk.live) { turn.more = []; afterVoice(here, turn, 'said'); return; } // he was asked to switch live conversation on
     // Something was added just as he finished: it gets its own answer.
     if (turn.more.length && !turn.ctrl.signal.aborted) startVoice({ who, owner, where, text: turn.more.map((m) => m.text).join(' ') });
   });
@@ -86,22 +143,32 @@ function startVoice({ who, owner, where, text }) {
 const busy = () => Boolean(voiceTurn || turns.size || call?.talking);
 function stopVoice(why = '') {
   if (why && busy()) log('hushed', { message: `stopped for "${why}"` });
-  voiceTurn?.ctrl.abort(); for (const t of turns) t.ctrl.abort(); // what he's saying, and what he had lined up
+  // Of a live answer, only what was heard is kept. Still being written: it's put right when it ends.
+  const turn = voiceTurn;
+  if (turn?.live && !turn.ctrl.signal.aborted) { turn.heard = call?.heardSoFar() ?? ''; if (turn.written) { if (call?.talking) brain.onlyHeard(turn.kept, turn.heard); voiceTurn = null; } }
+  turn?.ctrl.abort(); for (const t of turns) t.ctrl.abort(); // what he's saying, and what he had lined up
   call?.stopTalking();
 }
 
 function joinCall(channel) {
   if (call?.channel.id === channel.id) return;
   call?.leave();
-  call = new Call(channel, (userId, text) => onVoiceLine(userId, text).catch((err) => log('error', { where: 'voice line', message: err.message })), {
+  call = new Call(channel, (userId, text, how) => onVoiceLine(userId, text, how).catch((err) => log('error', { where: 'voice line', message: err.message })), {
     // Only the owner. Over his voice any words do it; while he's working without a sound, talk in the room doesn't call
     // it off, being told to stop does.
-    stoppedBy: (userId) => (!isOwner(userId) ? '' : call?.aloud ? 'words' : busy() ? 'order' : ''),
-    onStop: (text) => stopVoice(text),
+    stoppedBy: (userId) => (talk.live ? (isOwner(userId) && call?.aloud ? 'words' : '') : !isOwner(userId) ? '' : call?.aloud ? 'words' : busy() ? 'order' : ''),
+    onStop: (text) => { stopVoice(text); talk.cut(); },
+    live: () => talk.live,
+    // An open microphone in the room can hum for a minute: only the owner's sound holds him back for longer than a moment.
+    onSound: (userId) => { const key = label(userId); talk.sound(key); if (!isOwner(userId)) setTimeout(() => talk.nothing(key), 8000); },
+    onSoundOver: (userId) => talk.soundOver(label(userId)),
+    onNothing: (userId) => talk.nothing(label(userId)),
+    onAloud: () => talk.aloud(),
     onShort: (_userId, text) => brain.heardInRoom(config.ownerName, text, `voice call in ${channel.name}`),
   });
-  call.onLeave = () => { if (call?.channel.id === channel.id) { call = null; state.call = null; } };
+  call.onLeave = () => { if (call?.channel.id === channel.id) { talk.reset(); call = null; state.call = null; } };
   state.call = channel.name;
+  talk.reset();
 }
 
 function leaveCall() { call?.leave(); call = null; state.call = null; }
@@ -120,7 +187,7 @@ function say(text) {
 dashboard.setHooks({
   say,
   talking: () => call?.talking,
-  stopTalking: () => { const was = Boolean(call || appTurn); appTurn?.abort(); if (call) stopVoice(); return was; },
+  stopTalking: () => { const was = Boolean(call || appTurn); appTurn?.abort(); if (call) { stopVoice(); talk.hush(); } return was; },
 });
 
 // He goes where the owner is: into the call they're in, out when they leave.
@@ -185,6 +252,7 @@ function end(why) {
   ending = true;
   log('exit', { why });
   leaveCall();
+  talk.stop();
   keeper.stop();
   laya.stop();
   meaning.stop();

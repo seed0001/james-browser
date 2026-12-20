@@ -1,6 +1,6 @@
 {
   "name": "atlas",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "main": "src/index.js",
@@ -11,6 +11,9 @@
     "check": "node scripts/check.mjs",
     "try-brain": "node scripts/try-brain.mjs",
     "try-reach": "node scripts/try-reach.mjs",
+    "try-conversation": "node scripts/try-conversation.mjs",
+    "try-web": "node scripts/try-web.mjs",
+    "try-live": "node scripts/try-live.mjs",
     "try-hush": "node scripts/try-hush.mjs",
     "try-browser": "node scripts/try-browser.mjs",
     "try-app": "node scripts/try-app.mjs",

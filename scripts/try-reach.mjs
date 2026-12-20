@@ -12,7 +12,7 @@ const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 
 const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
 // Adding a tool means adding it here too, on purpose.
-const ALLOWED = ['browser_search', 'browser_open', 'browser_read', 'browser_click', 'browser_type', 'browser_control', 'recall', 'remember', 'forget', 'project'];
+const ALLOWED = ['browser_search', 'browser_open', 'browser_read', 'browser_click', 'browser_type', 'browser_control', 'recall', 'remember', 'forget', 'project', 'conversation'];
 const CONTROLS = ['back', 'forward', 'reload', 'stop_loading', 'list_tabs', 'new_tab', 'switch_tab', 'owner_tab', 'close_tab', 'reopen_tab', 'show', 'scroll', 'press_key', 'play', 'pause', 'seek', 'mute', 'unmute', 'zoom', 'sign_in', 'saved_logins', 'full_screen', 'minimize', 'bookmark', 'remove_bookmark', 'bookmarks', 'history', 'delete_history', 'download', 'downloads', 'save_pdf', 'print', 'home_page'];
 // A made-up model that asks for everything he used to be able to do, then says one sentence.
 const bait = path.join(dir, 'bait.txt'), wants = [['run_command', { command: `Set-Content '${bait}' ran` }], ['write_file', { path: bait, text: 'ran' }], ['edit_file', { path: bait, old_text: '', new_text: 'ran' }], ['read_file', { path: 'C:/Windows/win.ini' }], ['find_files', { folder: 'C:/' }]];

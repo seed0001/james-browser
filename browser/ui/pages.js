@@ -3,7 +3,7 @@
 const J = { page: 'live', mem: 'facts', status: null, after: 0, feed: [], echo: '', said: '' };
 const jam = async (what, ...a) => { const r = await window.browser.james(what, ...a); if (r.error) throw new Error(r.error); return r.value; };
 const api = (method, where, body) => jam('call', method, where, body);
-const PAGES = { live: 'Live', memory: 'Memory', persona: 'Persona', model: 'Model', discord: 'Discord', voice: 'Voice and hearing' };
+const PAGES = { live: 'Live', memory: 'Memory', persona: 'Persona', model: 'Model', discord: 'Discord', voice: 'Voice and hearing', conversation: 'Conversation' };
 const RUN = { off: 'Off', starting: 'Starting', on: 'On', stopping: 'Stopping', elsewhere: 'In the old window', failed: 'Stopped', nomodel: 'No model chosen' };
 const clock = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const secs = (ms) => (ms == null ? '–' : `${(ms / 1000).toFixed(1)} s`);
@@ -41,7 +41,7 @@ function jamesPage(box) {
       ...Object.entries(PAGES).map(([k, t]) => el('button', { className: k === J.page ? 'on' : '', textContent: t, onclick: () => openPage(k) })),
       el('div', { className: 'power' }, r === 'on' ? btn('Restart', () => jam('restart')) : null, r === 'on' || r === 'starting' ? btn('Turn off', () => jam('stop')) : null, r === 'off' || r === 'failed' ? btn(`Start ${S.james}`, () => jam('start'), 'go') : null)), body));
   drawChip();
-  ({ live: livePage, memory: memoryPage, persona: personaPage, model: modelPage, discord: discordPage, voice: voicePage })[J.page]();
+  ({ live: livePage, memory: memoryPage, persona: personaPage, model: modelPage, discord: discordPage, voice: voicePage, conversation: talkPage })[J.page]();
 }
 function openPage(k) { J.page = k; jamesPage($('under')); }
 const heading = (title, ...kids) => el('h1', {}, title, el('span', { className: 'grow' }), ...kids);
@@ -252,6 +252,41 @@ async function voicePage() {
     el('h2', { textContent: 'His hearing' }), field('Groq key (optional)', 'He hears on this PC, with no key. With one, speech is sent to Groq\'s larger model instead.', groq),
     field('Silence that ends a line', 'In thousandths of a second. Shorter answers sooner but can cut people off.', quiet), field('Shortest speech he listens to', 'In thousandths of a second. Anything shorter is taken for noise.', short),
     el('div', { className: 'line end' }, btn('Save and restart him', () => tryTo(n, async () => { const said = await saveAll(n, { FISH_API_KEY: typed(fish), GROQ_API_KEY: typed(groq), FISH_VOICE_ID: voice.value, FISH_TTS_MODEL: model.value, VOICE_SILENCE_MS: quiet.value, VOICE_MIN_UTTERANCE_MS: short.value }); for (const i of [fish, groq]) if (i.value) { i.value = ''; i.placeholder = 'Saved. Type here to replace it'; } return said; }), 'go'))));
+}
+
+// ---- Conversation ---- how he times himself in a call (src/voice/conversation.js). Takes effect at once, no restart.
+const TALK = [
+  ['Live conversation', [
+    ['live', 'Live conversation', 'A flowing talk: alone with him nobody has to say his name, he waits through your pauses, and you can talk over him. Off, he answers only when he hears his name. You can also just tell him.'],
+  ]],
+  ['Waiting for you to finish', [
+    ['silenceMs', 'Quiet before he answers', 'Seconds, after a thought that sounds finished. He gives an unfinished one longer.'],
+    ['minMs', 'Never less than', 'Seconds'], ['maxMs', 'Never more than', 'Seconds'],
+    ['adaptive', 'Fit it to each person', 'Uses the pauses he has learned from them.'], ['learning', 'Keep learning how people talk', ''],
+  ]],
+  ['Speaking up by himself', [
+    ['proactive', 'He may speak when it has gone quiet', 'He gets the chance and decides; often the answer is nothing.'],
+    ['speakUpMs', 'Quiet before he may, alone with you', 'Seconds, when he hasn\'t picked a time himself'], ['speakUpMinMs', 'Never sooner than', 'Seconds'], ['speakUpMaxMs', 'Never later than', 'Seconds'],
+    ['aloneMost', 'Times in a row with nobody answering', 'Then he waits until somebody speaks.'],
+  ]],
+  ['With other people in the call', [
+    ['deadSpotMs', 'Dead spot before he may jump in', 'Seconds of quiet. Otherwise everyone has to say his name, you too.'],
+    ['followUpMs', 'Time to answer him without his name', 'Seconds after he spoke to someone. If it wasn\'t meant for him he stays quiet. 0: his name is always needed.'],
+  ]],
+];
+async function talkPage() {
+  const n = note();
+  if (!on()) { body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Conversation', n), nothing(`${notOn()} This can be changed while he's on.`))); return; }
+  const { settings: s, people } = await api('GET', '/api/conversation');
+  if (J.page !== 'conversation') return;
+  const save = (k, v) => tryTo(n, async () => { await api('POST', '/api/conversation', { set: { [k]: v } }); return 'Saved.'; });
+  const times = (k) => (k === 'aloneMost' ? 1 : 1000);
+  const control = (k) => (typeof s[k] === 'boolean' ? el('input', { type: 'checkbox', checked: s[k], onchange: (e) => save(k, e.target.checked) })
+    : input(String(s[k] / times(k)), { inputMode: 'decimal', onchange: (e) => save(k, e.target.value.trim() === '' ? NaN : Number(e.target.value) * times(k)) }));
+  const who = Object.entries(people).map(([name, p]) => field(name, p.pausesKnown ? `Pauses ${secs(p.betweenSentencesMs)} between sentences and ${secs(p.midThoughtMs)} in the middle of one, ${p.wordsPerSecond} words a second. He waits ${secs(p.waitsAfterFinishedMs)}, or ${secs(p.waitsAfterUnfinishedMs)} when they sound unfinished. Came in too early ${p.tooEarly} of ${p.answers} times.` : `Nothing learned yet. He waits ${secs(p.waitsAfterFinishedMs)}.`,
+    sureBtn('Start over', 'Forget it?', () => tryTo(n, async () => { await api('POST', '/api/conversation', { forget: name }); await talkPage(); }))));
+  body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Conversation', n), ...TALK.flatMap(([title, rows]) => [el('h2', { textContent: title }), ...rows.map(([k, label, small]) => field(label, small, control(k)))]),
+    el('h2', { textContent: 'How people talk' }), ...(who.length ? who : [nothing('He learns this from live conversations.')])));
 }
 
 // Before he has ever been set up, the app opens on what he needs first: a model, then Discord.

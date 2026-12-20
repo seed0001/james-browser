@@ -8,6 +8,8 @@ import * as memory from './memory.js';
 import { state } from './state.js';
 import * as store from './store.js';
 import * as thread from './thread.js';
+import { MARK, nextFilter, OVER, TOOL, useTool as setTalk, withoutNext } from './voice/conversation.js';
+import { talk } from './voice/live.js';
 
 // One answer: the line he was given, read on top of the conversation so far, with what he knows about it put in front
 // of it, and his tools. What he says streams out sentence by sentence (onSentence) so voice can start speaking before
@@ -15,7 +17,7 @@ import * as thread from './thread.js';
 
 // The browser and his memory: that is all he can touch. Nothing here may run a program or reach a file on the PC
 // (kept by scripts/try-reach.mjs, which every installer build has to pass).
-export const TOOLS = [...browser.BROWSER_TOOLS, ...memory.MEMORY_TOOLS];
+export const TOOLS = [...browser.BROWSER_TOOLS, ...memory.MEMORY_TOOLS, TOOL];
 thread.setTools(TOOLS);
 
 const stamp = (t = Date.now()) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -69,6 +71,7 @@ async function useTool(call, ctx) {
       return String(r.text);
     }
     if (memory.isMemory(name)) result = await memory.use(name, args, ctx);
+    else if (name === TOOL.function.name) result = setTalk(talk, args, ctx.who);
     else result = `There is no tool called ${name}.`;
     const about = args.about ?? args.name ?? args.fact ?? '';
     log('tool', { tool: name, message: `${name.replace('_', ' ')}${about ? `: ${about}` : ''}` });
@@ -91,9 +94,39 @@ function putAway(turn, keep = 2) {
   return cut;
 }
 
+const MAYBE = '(without your name, right after you spoke: yours only if it answers you; if it is for somebody else, only the tag) ';
+// How live conversation works, told once: it stays in view with the conversation, so it isn't told again until it has
+// moved out of it. Switched off since: that is told once too.
+function liveNote(live) {
+  const last = thread.prompt().slice(1).findLast((m) => m.role === 'user' && (m.content?.includes(MARK) || m.content?.includes(OVER)));
+  const told = Boolean(last?.content.includes(MARK) && !last.content.includes(OVER));
+  return live ? (told ? `${talk.reminder()}\n` : `${talk.rules()}\n`) : told ? `${OVER}\n` : '';
+}
+
+// What he was cut off in the middle of: only what was heard is kept, in the conversation and in his memory.
+// kept: what answerNow() put in work.kept. heard: the words that came out loud.
+export function onlyHeard(kept, heard) {
+  if (!kept) return;
+  let left = heard.split(/\s+/).filter(Boolean).length;
+  for (const m of kept.messages.filter((x) => x.role === 'assistant' && x.content)) {
+    const w = withoutNext(m.content).split(/\s+/).filter(Boolean);
+    if (w.length <= left) { left -= w.length; continue; }
+    m.content = left ? `${w.slice(0, left).join(' ')}—` : m.tool_calls ? null : '';
+    left = 0;
+  }
+  // Said by himself and never heard: it didn't happen.
+  if (kept.wake && !heard && kept.messages.length === 2) { const all = history.all(), i = all.lastIndexOf(kept.messages[0]); if (i >= 0) all.splice(i, 2); }
+  history.save();
+  if (kept.line) { if (heard) store.setLine(kept.line, `${heard}—`); else store.cutLine(kept.line); }
+  log('voice', { message: heard ? `cut off; heard up to "${heard.slice(-60)}"` : 'called off before any of it was heard' });
+  if (!answering) thread.keepUp();
+}
+
 // work (optional): { more: [] } lines added while he's working, read between his steps.
+// parts (live conversation): what was said, by whom, in order: [{ who, text }]. wake: instead of a line, what the engine
+// tells him when it has been quiet; nobody said it, and it is never kept.
 export function answer(ask) { return thread.main(() => answerNow(ask)); }
-async function answerNow({ who, where, text, owner = false, signal, onSentence, work }) {
+async function answerNow({ who, where, text = '', owner = false, signal, onSentence, work, parts, wake }) {
   const started = Date.now();
   answering = true;
   keeper.stepAside();
@@ -101,22 +134,32 @@ async function answerNow({ who, where, text, owner = false, signal, onSentence, 
   let said = '', firstMs = 0, searchMs = 0;
   const turn = [];
   state.saying = '';
-  const out = sentences((s) => { if (!firstMs) firstMs = Date.now() - started; onSentence?.(s); });
+  const live = Boolean(talk.live && (parts || wake));
+  const spoken = sentences((s) => { if (!firstMs) firstMs = Date.now() - started; onSentence?.(s); });
+  // The tag that tells the engine what to do next is taken out on the way: it is never heard, shown or remembered.
+  const step = () => nextFilter((p) => { said += p; state.saying = said; spoken.push(p); });
   try {
     // Said around him since: first, in order. (Normally already read.)
     if (waiting.length) { history.add(waiting); waiting = []; }
+    if (wake) turn.push({ role: 'user', content: wake, wake: true });
+    else {
     const recent = history.all().slice(-2).filter((m) => m.role === 'user').map((m) => m.content).join('\n').slice(-400);
-    const line = store.addLine({ who, place: where, kind: 'to', text });
+    const lines = (parts ?? [{ who, text }]).map((p) => ({ ...p, line: store.addLine({ ...(p.end && { at: p.end }), who: p.who, place: where, kind: 'to', text: p.text }) }));
+    if (parts) text = parts.map((p) => p.text).join(' ');
     lastStamp = Date.now();
     const known = await memory.bearingOn(text, recent).catch((err) => { log('error', { where: 'recall', message: err.message }); return ''; });
     searchMs = Date.now() - started;
-    turn.push({ role: 'user', line, content: `(Memory searched: ${known ? `this may bear on it.\n${known}` : 'nothing more than you already see.'})\n\n[${stamp()}, ${where}] ${who}: ${text}` });
+    const note = liveNote(live);
+    lines.forEach((l, i) => turn.push({ role: 'user', line: l.line, content: i ? `${l.maybe ? MAYBE : ''}${l.who}: ${l.text}` : `${note}(Memory searched: ${known ? `this may bear on it.\n${known}` : 'nothing more than you already see.'})\n\n[${stamp()}, ${where}] ${l.maybe ? MAYBE : ''}${l.who}: ${l.text}` }));
+    }
     for (;;) {
       signal?.throwIfAborted();
       if (history.size([...thread.prompt(), ...turn]) > config.thread.full) putAway(turn, 1);
-      const { content, toolCalls } = await llm.step([...thread.prompt(), ...turn], TOOLS, { slot: thread.currentSlot(), signal, onText: (p) => { said += p; state.saying = said; out.push(p); } });
-      if (!toolCalls.length) { out.flush(); turn.push({ role: 'assistant', content }); break; }
-      out.flush();
+      const out = step();
+      const { content, toolCalls } = await llm.step([...thread.prompt(), ...turn], TOOLS, { slot: thread.currentSlot(), signal, onText: (p) => out.push(p) });
+      out.end(); if (work) work.next = out.next() ?? work.next;
+      if (!toolCalls.length) { spoken.flush(); turn.push({ role: 'assistant', content }); break; }
+      spoken.flush();
       if (said && !/\s$/.test(said)) said += ' ';
       turn.push({ role: 'assistant', content: content || null, tool_calls: toolCalls });
       for (const call of toolCalls) turn.push({ role: 'tool', tool_call_id: call.id, ...(browser.isBrowser(call.function.name) && { view: true }), content: signal?.aborted ? 'Stopped before this was done.' : await useTool(call, { who, where, owner, signal }) });
@@ -130,18 +173,22 @@ async function answerNow({ who, where, text, owner = false, signal, onSentence, 
     return said.trim();
   } finally {
     const cut = putAway(turn);
-    if (turn.length) history.add(turn);
-    if (said.trim()) store.addLine({ who: config.name, place: where, kind: 'me', text: said.trim() });
+    // Of a look that came to nothing, nothing stays. Of one where he spoke, the engine's note doesn't: only that time
+    // passed (the model won't read two messages of his own in a row).
+    const looked = Boolean(wake) && !said.trim() && turn.length <= 2, keep = turn.map((m) => (m.wake ? { ...m, content: '(Some time passes.)' } : m));
+    if (keep.length && !looked) history.add(keep);
+    const line = said.trim() ? store.addLine({ who: config.name, place: where, kind: 'me', text: said.trim() }) : 0;
+    if (work) work.kept = { messages: looked ? [] : keep, line, wake: Boolean(wake) };
     const stopped = signal?.aborted;
-    if (turn.length && turn.at(-1).role === 'assistant') log('turn', { where, who, heard: text, text: said.trim(), ...(stopped && { stopped }), ms: Date.now() - started, recallMs: searchMs, firstSentenceMs: firstMs || undefined });
+    if (turn.length && turn.at(-1).role === 'assistant') log('turn', { where, who, heard: wake ? '' : text, text: said.trim(), ...(wake && { byHimself: true }), ...(stopped && { stopped }), ms: Date.now() - started, recallMs: searchMs, firstSentenceMs: firstMs || undefined });
     answering = false;
     state.thinking = false; state.saying = '';
     keeper.stepAside();
-    setImmediate(() => { settle(); if (cut) thread.keepUp(); });
+    setImmediate(() => { settle(); if (cut || wake) thread.keepUp(); });
   }
 }
 // What he had said of the step that was cut off (the steps before it are already in the turn).
 function lastPart(said, turn) {
-  const before = turn.filter((m) => m.role === 'assistant' && m.content).map((m) => m.content).join(' ');
+  const before = turn.filter((m) => m.role === 'assistant' && m.content).map((m) => withoutNext(m.content)).join(' ');
   return said.slice(before.length).trim();
 }

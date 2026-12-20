@@ -1,5 +1,5 @@
-import { app, BrowserWindow, Tray, clipboard, dialog, ipcMain, Menu, screen, session, shell, WebContentsView } from 'electron';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { app, BrowserWindow, Tray, clipboard, desktopCapturer, dialog, ipcMain, Menu, screen, session, shell, WebContentsView } from 'electron';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { config, INSTALLED } from '../src/config.js';
@@ -22,7 +22,9 @@ app.setName('Browser');
 app.setPath('userData', path.join(data.DIR, 'profile'));
 app.setPath('sessionData', path.join(data.DIR, 'profile'));
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // pages keep working behind other windows
-app.userAgentFallback = app.userAgentFallback.replace(/\s(?:Electron|Browser|James|atlas)\/\S+/gi, '');
+// Websites are told the truth, the way Edge and Opera do it: Chromium, and its own name at the end. Without the name it
+// passes for Chrome, and Google refuses its sign-in ("This browser or app may not be secure").
+app.userAgentFallback = `${app.userAgentFallback.replace(/\s(?:Electron|Browser|James|atlas)\/\S+/gi, '').replace(/Chrome\/(\d+)\S*/, 'Chrome/$1.0.0.0')} James/${JSON.parse(readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version}`;
 if (INSTALLED) app.setAppUserModelId('com.jamesbrowser.app'); // the same as its Start menu entry, so Windows shows them as one
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -182,6 +184,12 @@ export const does = {
   download: (id, how) => { const d = downloads.find((x) => x.id === id); if (!d) return; if (how === 'open') return shell.openPath(d.path); if (how === 'folder') return shell.showItemInFolder(d.path); if (how === 'cancel') d.item?.cancel(); if (how === 'pause') d.item?.isPaused() ? d.item.resume() : d.item?.pause(); if (how === 'clear') downloads.splice(downloads.indexOf(d), 1); draw(); },
   answer: (id, yes) => answerAsk(id, yes, true),
   savePdf: async (id) => { const t = cur(id); const buf = await t.wc.printToPDF({ printBackground: true }); const p = data.uniquePath(app.getPath('downloads'), `${(t.title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 100)}.pdf`); writeFileSync(p, buf); return p; },
+  savePage: async (id) => {
+    const t = cur(id); if (!t || t.blank) return;
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${(t.title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 100)}.html`), filters: [{ name: 'Web page, complete', extensions: ['html'] }, { name: 'Web page, one file', extensions: ['mhtml'] }] });
+    if (!r.canceled) await t.wc.savePage(r.filePath, /\.mhtml$/i.test(r.filePath) ? 'MHTML' : 'HTMLComplete').catch((err) => dialog.showErrorBox('Not saved', err.message));
+  },
+  source: (id) => { const t = cur(id); if (t && /^https?:/.test(t.url)) openTab(`view-source:${t.url}`, { who: t.who, after: t }); },
   quit: () => { leaving = true; win.close(); },
   updateCheck: () => updates.check(),
   updateNow: () => { if (updates.openAgain()) does.quit(); },
@@ -195,7 +203,7 @@ function shortcut(i) {
   const k = i.key.toLowerCase(), c = i.control && !i.alt, s = i.shift;
   const keys = {
     t: () => (s ? does.reopen() : does.newTab()), w: () => { if (!panel) does.closeTab(); }, l: () => { win.webContents.focus(); tell('type'); }, r: () => does.reload(null, s), f: () => does.findStart(),
-    d: () => does.bookmark(), h: () => does.panel('history'), j: () => does.panel('downloads'), p: () => does.print(), tab: () => does.next(s ? -1 : 1),
+    d: () => does.bookmark(), h: () => does.panel('history'), j: () => does.panel('downloads'), p: () => does.print(), s: () => does.savePage(), u: () => does.source(), tab: () => does.next(s ? -1 : 1),
     '=': () => does.zoom('in'), '+': () => does.zoom('in'), '-': () => does.zoom('out'), 0: () => does.zoom(1), o: () => s && does.panel('bookmarks'), b: () => s && does.set({ bookmarksBar: !data.settings.bookmarksBar }), i: () => s && does.devtools(),
   };
   if (c && (k === 'o' || k === 'b' || k === 'i') && !s) return false;
@@ -216,6 +224,7 @@ function shortcut(i) {
 function pageMenu(tab, p) {
   const m = [], bar = () => m.length && m.at(-1).type !== 'separator' && m.push({ type: 'separator' }), wc = tab.wc;
   for (const w of p.dictionarySuggestions) m.push({ label: w, click: () => wc.replaceMisspelling(w) });
+  if (p.misspelledWord) m.push({ label: `Add "${p.misspelledWord}" to the dictionary`, click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) });
   bar();
   if (p.linkURL) m.push({ label: 'Open link in new tab', click: () => openTab(p.linkURL, { who: tab.who, after: tab, show: false }) }, { label: 'Copy link', click: () => clipboard.writeText(p.linkURL) }, { label: 'Download link', click: () => wc.downloadURL(p.linkURL) });
   bar();
@@ -246,6 +255,8 @@ function mainMenu() {
     { label: 'Find on page', accelerator: 'Ctrl+F', registerAccelerator: false, click: () => does.findStart() },
     { label: 'Print', accelerator: 'Ctrl+P', registerAccelerator: false, click: () => does.print() },
     { label: 'Save as PDF', click: () => does.savePdf() },
+    { label: 'Save page', accelerator: 'Ctrl+S', registerAccelerator: false, click: () => does.savePage() },
+    { label: 'Page source', accelerator: 'Ctrl+U', registerAccelerator: false, click: () => does.source() },
     { type: 'separator' },
     { label: 'Passwords', click: () => does.panel('passwords') },
     { label: 'Settings', click: () => does.panel('settings') },
@@ -267,6 +278,7 @@ function setUp(who) {
   ses.setPermissionRequestHandler((wc, what, answer, details) => {
     if (FREE.has(what)) return answer(true);
     if (who === 'guests') return answer(false);
+    if (what === 'display-capture') return answer(true); // the list of what to share is the question
     const host = hostOf(details.requestingUrl ?? wc.getURL());
     const name = what === 'media' ? (details.mediaTypes ?? []).map((t) => (t === 'video' ? 'camera' : 'microphone')).join(' and ') || 'microphone' : what === 'openExternal' ? `open ${String(details.externalURL).split(':')[0]}` : what;
     const key = `${host}|${name}`, before = data.settings.permissions[key];
@@ -275,6 +287,14 @@ function setUp(who) {
   });
   ses.setPermissionCheckHandler((_wc, what, origin) => FREE.has(what) || (who === 'main' && Object.entries(data.settings.permissions).some(([k, yes]) => yes && k.startsWith(`${hostOf(origin)}|`) && (what === 'media' ? /camera|microphone/.test(k) : k.endsWith(`|${what}`)))));
   if (who === 'guests') ses.webRequest.onBeforeRequest((d, next) => next({ cancel: /^(https?|wss?):/.test(d.url) ? isPrivateUrl(d.url.replace(/^ws/, 'http')) : /^file:/.test(d.url) }));
+  // A call that shares the screen: the owner picks what from a list. (Nobody else can start one: guests have no list.)
+  if (who === 'main') ses.setDisplayMediaRequestHandler(async (q, answer) => {
+    const from = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
+    let picked = null; const item = (s) => ({ label: (s.name || 'No name').slice(0, 70).replace(/&/g, '&&'), click: () => { picked = s; } });
+    const kind = (k) => from.filter((s) => s.id.startsWith(k)).map(item);
+    Menu.buildFromTemplate([{ label: `Share with ${hostOf(q.securityOrigin)}:`, enabled: false }, ...kind('screen'), { type: 'separator' }, ...kind('window'), { type: 'separator' }, { label: 'Don\'t share' }])
+      .popup({ window: win, callback: () => setTimeout(() => { try { answer(picked ? { video: picked, ...(q.audioRequested && picked.id.startsWith('screen') && { audio: 'loopback' }) } : null); } catch {} }, 50) });
+  });
   ses.on('will-download', (e, item) => {
     if (who === 'guests') { e.preventDefault(); return; } // somebody else's word doesn't put files on the owner's PC
     const dir = app.getPath('downloads'); mkdirSync(dir, { recursive: true });
@@ -284,6 +304,24 @@ function setUp(who) {
     item.once('done', (_ev, st) => { d.got = item.getReceivedBytes(); d.state = st === 'completed' ? 'done' : st; d.item = null; d.name = path.basename(d.path); draw(); });
     draw();
   });
+}
+
+// A site (or a proxy) that asks for a name and password in the browser's own box, not on its page. One box at a time.
+let asking = Promise.resolve();
+app.on('login', (e, wc, _d, info, answer) => {
+  const tab = tabs.find((t) => t.wc === wc); if (tab?.who !== 'main') return; // refused, as it was
+  e.preventDefault();
+  asking = asking.then(() => askLogin(info)).then((r) => (r ? answer(r.user, r.password) : answer()), () => answer());
+});
+async function askLogin({ host, realm, isProxy }) {
+  const w = new BrowserWindow({ parent: win, modal: true, width: 420, height: 270, useContentSize: true, resizable: false, minimizable: false, maximizable: false, title: 'Sign in', icon: ICON, show: false, backgroundColor: '#f5f7fb', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'login-box' } });
+  const gone = new Promise((ok) => w.once('closed', () => ok(null)));
+  await w.loadFile(path.join(HERE, 'ui', 'login.html'));
+  w.show();
+  const typed = w.webContents.executeJavaScript(`ask(${JSON.stringify({ host, realm, isProxy })})`, true).catch(() => null);
+  const r = await Promise.race([typed, gone]);
+  if (!w.isDestroyed()) w.destroy();
+  return r;
 }
 
 // ---- The header (ui/): told what there is, asks for things by name ----

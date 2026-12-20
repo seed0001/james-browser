@@ -5,13 +5,15 @@ import {
 import OpusScript from 'opusscript';
 import { config } from '../config.js';
 import { log } from '../log.js';
-import { speechDurationMs, transcribe, transcribeShort } from './hearing.js';
+import { speechDurationMs, speechSpan, toMono16k, transcribe, transcribeShort } from './hearing.js';
+import { cadenceOf } from './conversation.js';
 import { hush } from './hush.js';
 import { speak } from './speech.js';
 
 const MS = 192;       // bytes in a thousandth of a second of sound (48 kHz stereo 16-bit)
 const PAUSE = 300;    // after this much silence, what was said so far is checked, without waiting for the line to end
 const AGAIN = 300;    // and while they go on talking, each time this much more has been said
+const LIVE_PAUSE = 450, LIVE_SHORTEST = 220; // live conversation: the engine decides when a person is done, so stretches are short and "yeah" counts
 const SHORTEST = 180; // less voice than this is a click or a breath, never a word
 
 // Being in a voice call: hearing each person (one stretch of speech at a time, ended by a short silence) and speaking
@@ -19,7 +21,7 @@ const SHORTEST = 180; // less voice than this is a click or a breath, never a wo
 // ready when the last one ends.
 
 export class Call {
-  constructor(channel, onLine, { stoppedBy = () => '', onStop = () => {}, onShort = () => {} } = {}) {
+  constructor(channel, onLine, { stoppedBy = () => '', onStop = () => {}, onShort = () => {}, live = () => false, onSound = () => {}, onSoundOver = () => {}, onNothing = () => {}, onAloud = () => {} } = {}) {
     this.channel = channel;
     this.onLine = onLine; // (userId, text) for every line heard
     // What from this person stops him now: 'words' (any real words, he's talking out loud), 'order' (only being told
@@ -27,6 +29,11 @@ export class Call {
     this.stoppedBy = stoppedBy;
     this.onStop = onStop;   // (text): stop now
     this.onShort = onShort; // (userId, text): what stopped him, when it was too short to be a line of its own
+    // Live conversation (conversation.js): is it on, someone began to make a sound, it ended and is being written out, it
+    // was no words; and his own voice can be heard.
+    Object.assign(this, { live, onSound, onSoundOver, onNothing, onAloud });
+    this.held = false;     // he is not to start talking just now (someone is making a sound)
+    this.spoken = [];      // the sentences of this answer that were heard, or begun
     this.lastAloud = 0;
     this.listening = new Set();
     this.queue = [];       // { text, audio: Promise<stream> }
@@ -35,7 +42,8 @@ export class Call {
     this.hearingNow = 0;   // speech being turned into words
     this.gen = 0;          // bumped when talking is stopped: queued audio from before is dropped
     this.player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Play } });
-    this.player.on(AudioPlayerStatus.Idle, () => { this.lastAloud = Date.now(); this.playing = false; this.next(); });
+    this.player.on(AudioPlayerStatus.Idle, () => { this.lastAloud = Date.now(); this.playing = false; this.next(); this.settled(); });
+    this.player.on(AudioPlayerStatus.Playing, () => { if (this.playing) this.onAloud(); });
     this.player.on('error', (err) => { log('error', { where: 'voice player', message: err.message }); this.playing = false; this.next(); });
     this.connect();
   }
@@ -57,7 +65,9 @@ export class Call {
     const member = this.channel.guild.members.cache.get(userId);
     if (member?.user.bot) return;
     this.listening.add(userId);
-    const opus = this.connection.receiver.subscribe(userId, { end: { behavior: EndBehaviorType.AfterSilence, duration: config.voice.silenceMs } });
+    const live = Boolean(this.live?.()), began = Date.now(); let lastAt = began;
+    if (live) this.onSound(userId);
+    const opus = this.connection.receiver.subscribe(userId, { end: { behavior: EndBehaviorType.AfterSilence, duration: live ? LIVE_PAUSE : config.voice.silenceMs } });
     // Each packet decoded on its own: one bad packet (the first ones of a call often are) is skipped, not fatal.
     const decoder = new OpusScript(48000, 2, OpusScript.Application.AUDIO);
     const chunks = [];
@@ -85,8 +95,10 @@ export class Call {
       if (bad) log('voice', { message: `skipped ${bad} bad audio packet(s)` });
       this.listening.delete(userId);
       const pcm = Buffer.concat(chunks, size);
-      const spokenMs = speechDurationMs(pcm);
-      if (spokenMs < config.voice.minMs) {
+      const span = speechSpan(pcm), spokenMs = span.to - span.from, shortest = live ? LIVE_SHORTEST : config.voice.minMs;
+      if (live) this.onSoundOver(userId);
+      if (spokenMs < shortest) {
+        if (live) this.onNothing(userId);
         await checking;
         if (!stopped) await check();
         if (stopped) { this.onShort(userId, stopped); return; }
@@ -96,11 +108,15 @@ export class Call {
       const t0 = Date.now();
       this.hearingNow++;
       try {
-        const text = await transcribe(pcm);
-        if (text) { log('heard', { who: member?.displayName ?? userId, text, sttMs: Date.now() - t0 }); this.onLine(userId, text); }
-      } catch (err) { log('error', { where: 'hearing', message: err.message }); } finally { this.hearingNow--; }
+        const text = await transcribe(pcm, shortest);
+        // When it was said (not when it was written out), and how the voice ended.
+        const end = lastAt - Math.max(0, pcm.length / MS - span.to);
+        if (text) { log('heard', { who: member?.displayName ?? userId, text, sttMs: Date.now() - t0 }); this.onLine(userId, text, live ? { start: Math.min(end, began + span.from), end, voicedMs: spokenMs, cadence: cadenceOf(toMono16k(pcm.subarray(0, Math.ceil(span.to) * MS))) } : null); }
+        else if (live) this.onNothing(userId);
+      } catch (err) { log('error', { where: 'hearing', message: err.message }); if (live) this.onNothing(userId); } finally { this.hearingNow--; }
     };
     opus.on('data', (packet) => {
+      lastAt = Date.now();
       try { const pcm = Buffer.from(decoder.decode(packet)); chunks.push(pcm); size += pcm.length; } catch { bad++; }
       clearTimeout(pause); pause = setTimeout(check, PAUSE);
       if (size - looked >= AGAIN * MS) check();
@@ -116,17 +132,20 @@ export class Call {
     if (!words) return;
     const gen = this.gen;
     const audio = speak(words).catch((err) => { log('error', { where: 'speech', message: err.message }); return null; });
-    this.queue.push({ gen, audio });
+    this.queue.push({ gen, audio, text: words });
     this.next();
   }
 
   async next() {
-    if (this.playing) return;
+    if (this.playing || this.held) return;
     const item = this.queue.shift();
     if (!item) return;
     this.playing = true;
     const stream = await item.audio;
-    if (!stream || item.gen !== this.gen) { stream?.destroy(); this.playing = false; return this.next(); }
+    if (!stream || item.gen !== this.gen) { stream?.destroy(); this.playing = false; this.next(); this.settled(); return; }
+    // A sound began while its audio was being fetched: it goes back to the front of the line.
+    if (this.held) { this.playing = false; this.queue.unshift({ ...item, audio: Promise.resolve(stream) }); return; }
+    this.spoken.push(item.text);
     this.player.play(createAudioResource(stream, { inputType: stream.raw ? StreamType.Raw : StreamType.OggOpus }));
   }
 
@@ -135,12 +154,29 @@ export class Call {
   get aloud() { return this.player.state.status === AudioPlayerStatus.Playing || (this.talking && Date.now() - this.lastAloud < 3000); }
   get anyoneSpeaking() { return this.listening.size > 0 || this.hearingNow > 0; }
 
+  hold(on) { this.held = on; if (!on) this.next(); }
+  // Resolves once nothing is left to say.
+  quiet() { return this.talking ? new Promise((r) => { (this.waiters ??= []).push(r); }) : Promise.resolve(); }
+  settled() { if (!this.talking) for (const r of this.waiters?.splice(0) ?? []) r(); }
+  newAnswer() { this.spoken = []; }
+  // What of this answer has been heard so far. Of the sentence he's in, about as many words as fit in the time it has
+  // been playing.
+  heardSoFar() {
+    const done = [...this.spoken], at = this.player.state;
+    if (done.length && this.playing && at.status !== AudioPlayerStatus.Idle) {
+      const w = done.pop().split(/\s+/), n = Math.floor(((at.resource?.playbackDuration ?? 0) / 1000) * 2.7);
+      if (n > 0) done.push(w.slice(0, n).join(' '));
+    }
+    return done.join(' ');
+  }
+
   stopTalking() {
     this.gen++;
     for (const item of this.queue) item.audio.then((s) => s?.destroy());
     this.queue = [];
-    this.player.stop(true);
     this.playing = false;
+    this.player.stop(true);
+    this.settled();
   }
 
   leave() {

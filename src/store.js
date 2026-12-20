@@ -59,6 +59,8 @@ export const setMeta = (k, v) => S.set.run(k, String(v));
 
 // ---- Lines ---- kind: 'to' (said to him), 'room' (said around him), 'me' (what he said)
 export const addLine = ({ at = Date.now(), who, place, kind, text }) => Number(S.addLine.run(at, who, place, kind, text).lastInsertRowid);
+export const setLine = (id, text) => db.prepare('UPDATE lines SET text = ? WHERE id = ?').run(text, Number(id)).changes > 0;
+export const cutLine = (id) => db.prepare("DELETE FROM lines WHERE id = ? AND kind = 'me'").run(Number(id)).changes > 0; // something he never got to say
 export const linesAfter = (id, limit = 1000) => S.lines.all(id, limit);
 export const linesBetween = (a, b) => S.between.all(a, b);
 export const waiting = (id) => S.countAfter.get(id);

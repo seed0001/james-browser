@@ -11,6 +11,8 @@ import { log } from './log.js';
 import { state } from './state.js';
 import * as store from './store.js';
 import * as thread from './thread.js';
+import { LIMITS, withoutNext } from './voice/conversation.js';
+import { talk } from './voice/live.js';
 
 // What the app asks him, on this PC only (port DASHBOARD_PORT, 4699): what he's doing, the call as it goes, his persona,
 // and everything in his memory, to see and to change. Only the app can: it has the key it started him with (a web page
@@ -19,7 +21,7 @@ import * as thread from './thread.js';
 const KEY = process.env.JAMES_KEY;
 const PERSONA = PERSONA_FILE;
 const LOG = path.join(DATA_DIR, 'log.jsonl');
-const SHOWN = new Set(['heard', 'turn', 'search', 'error', 'voice', 'warm', 'engine', 'ready', 'exit', 'persona', 'kept', 'tool', 'laya', 'memory']);
+const SHOWN = new Set(['heard', 'turn', 'search', 'error', 'voice', 'warm', 'engine', 'ready', 'exit', 'persona', 'kept', 'tool', 'laya', 'memory', 'talk']);
 const TAIL_BYTES = 512 * 1024;
 
 let hooks = { stopTalking: () => false, say: async () => { throw new Error('he is still starting'); } };
@@ -53,6 +55,7 @@ async function status() {
     discordProblem: state.discordProblem,
     saying: state.saying,
     call: state.call,
+    live: talk.live, conversation: talk.state,
     talking: Boolean(hooks.talking?.()),
     thinking: state.thinking,
     engine: await engine.healthy(),
@@ -102,7 +105,7 @@ async function route(req, res) {
     return send(res, 200, { ok: true });
   }
   if (req.method === 'GET' && p === '/api/history') {
-    return send(res, 200, history.all().filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content).map((m) => ({ role: m.role, content: m.content })));
+    return send(res, 200, history.all().filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content && !m.wake).map((m) => ({ role: m.role, content: withoutNext(m.content) })).filter((m) => m.content));
   }
 if (req.method === 'POST' && p === '/api/history/clear') { await thread.clear(); log('voice', { message: 'conversation cleared from the dashboard (his memory stays)' }); return send(res, 200, { ok: true }); }
   if (req.method === 'POST' && p === '/api/say') { const { text } = await readBody(req); if (!String(text ?? '').trim()) throw new Error('nothing was said'); return send(res, 200, { text: await hooks.say(String(text).trim()) }); }
@@ -112,6 +115,10 @@ if (req.method === 'POST' && p === '/api/history/clear') { await thread.clear();
   if (req.method === 'GET' && p === '/api/memory/lines') return send(res, 200, store.searchLines(url.searchParams.get('find'), Number(url.searchParams.get('before')) || undefined));
   if (req.method === 'GET' && p === '/api/memory/find') return send(res, 200, await meaning.find(url.searchParams.get('about') ?? '', { limit: 15, min: 0.45, ms: 5000 }));
   if (req.method === 'POST' && p === '/api/memory') { const ok = change(await readBody(req)); return send(res, ok ? 200 : 404, ok ? { ok } : { error: 'That isn\'t in his memory any more.' }); }
+  if (p === '/api/conversation') {
+    if (req.method === 'POST') { const b = await readBody(req); if (b.forget) talk.forgetPerson(String(b.forget)); else talk.set(b.set ?? {}); }
+    return send(res, 200, { settings: talk.settings, limits: LIMITS, state: talk.state, due: talk.due, counts: talk.counts, people: Object.fromEntries(talk.people().map((w) => [w, talk.about(w)])) });
+  }
   if (req.method === 'POST' && p === '/api/stop-talking') return send(res, 200, { ok: hooks.stopTalking() });
   return send(res, 404, { error: 'not found' });
 }

@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Sign in</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>body{font:14px 'Segoe UI',sans-serif;margin:20px 24px;background:#f5f7fb;color:#1c2433}p{margin:0 0 14px;overflow-wrap:anywhere}label{display:block;margin-bottom:10px}
+input{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:8px;font:inherit;border:1px solid #b8c4d6;border-radius:6px;background:#fff}
+button{padding:8px 18px;font:inherit;border:1px solid #b8c4d6;border-radius:6px;background:#fff}button[type=submit]{background:#1b5fa8;border-color:#1b5fa8;color:#fff}div{display:flex;gap:8px;justify-content:flex-end}</style>
+<p id="t"></p><form id="f"><label>Name<input id="u" autofocus autocomplete="off"></label><label>Password<input id="p" type="password" autocomplete="off"></label>
+<div><button type="button" id="no">Cancel</button><button type="submit">Sign in</button></div></form>
+<script>
+// main.js asks; what is typed goes back to it and nowhere else.
+function ask({ host, realm, isProxy }) {
+  t.textContent = `${isProxy ? 'The proxy ' : ''}${host} asks for a name and password.${realm ? ` It says: "${realm.slice(0, 80)}"` : ''}`;
+  return new Promise((ok) => { f.onsubmit = (e) => { e.preventDefault(); ok({ user: u.value, password: p.value }); }; no.onclick = () => ok(null); onkeydown = (e) => { if (e.key === 'Escape') ok(null); }; });
+}
+</script>

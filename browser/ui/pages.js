@@ -1,0 +1,258 @@
+// James's own pages: live, memory, persona, model, Discord, voice. What they show comes from him (or, for settings, from
+// browser/james.js, so they work while he's off). Everything he or anyone said goes in as plain text, never as markup.
+const J = { page: 'live', mem: 'facts', status: null, after: 0, feed: [], echo: '', said: '' };
+const jam = async (what, ...a) => { const r = await window.browser.james(what, ...a); if (r.error) throw new Error(r.error); return r.value; };
+const api = (method, where, body) => jam('call', method, where, body);
+const PAGES = { live: 'Live', memory: 'Memory', persona: 'Persona', model: 'Model', discord: 'Discord', voice: 'Voice and hearing' };
+const RUN = { off: 'Off', starting: 'Starting', on: 'On', stopping: 'Stopping', elsewhere: 'In the old window', failed: 'Stopped', nomodel: 'No model chosen' };
+const clock = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const secs = (ms) => (ms == null ? '–' : `${(ms / 1000).toFixed(1)} s`);
+const day = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const btn = (text, onclick, kind = '') => el('button', { className: `btn ${kind}`, textContent: text, onclick });
+const input = (value, more = {}) => el('input', { className: 'text', value: value ?? '', spellcheck: false, autocomplete: 'off', ...more });
+const area = (value, more = {}) => el('textarea', { className: 'text', value: value ?? '', rows: 2, ...more });
+// A button for something that can't be undone: the first press asks, the second does it.
+function sureBtn(text, again, fn) { const b = btn(text, () => { if (b.dataset.sure) fn(); else { b.dataset.sure = '1'; b.textContent = again; setTimeout(() => { delete b.dataset.sure; b.textContent = text; }, 4000); } }, 'red'); return b; }
+// Runs something and says how it went beside the button.
+function note() { const n = el('span', { className: 'note' }); n.say = (t, bad) => { n.textContent = t; n.classList.toggle('bad', Boolean(bad)); }; return n; }
+const tryTo = async (n, fn) => { try { const t = await fn(); if (t) n.say(t); } catch (err) { n.say(`${err.message[0].toUpperCase()}${err.message.slice(1)}`, true); } };
+
+// ---- How he is, in the toolbar and at the top of his menu ----
+function howIsHe() {
+  const r = S?.run ?? { state: 'off' }, s = J.status;
+  if (r.state !== 'on') return { word: RUN[r.state], look: r.state === 'failed' ? 'bad' : r.state === 'starting' || r.state === 'stopping' ? 'busy' : 'off' };
+  if (!s) return { word: 'On', look: 'good' };
+  return s.talking ? { word: 'Speaking', look: 'busy' } : s.thinking ? { word: 'Thinking', look: 'busy' } : s.call ? { word: `In ${s.call}`, look: 'good' } : s.discord ? { word: 'On Discord', look: 'good' } : { word: 'On', look: 'good' };
+}
+function drawChip() {
+  if (!S) return;
+  const h = howIsHe(), c = $('jameschip');
+  c.className = `chip ${h.look}`; c.replaceChildren(el('i'), `${S.james}: ${h.word}`); c.title = `${S.james}'s pages`;
+  const side = document.querySelector('.side .how'); if (side) { side.className = `how ${h.look}`; side.replaceChildren(el('i'), h.word); }
+}
+
+// ---- The frame: his menu on the left, the page on the right ----
+let body = null;
+function jamesPage(box) {
+  body = el('section', { className: 'jpage' });
+  const r = S.run.state;
+  box.replaceChildren(el('div', { className: 'james' },
+    el('nav', { className: 'side' }, el('h1', { textContent: S.james }), el('div', { className: 'how' }),
+      ...Object.entries(PAGES).map(([k, t]) => el('button', { className: k === J.page ? 'on' : '', textContent: t, onclick: () => openPage(k) })),
+      el('div', { className: 'power' }, r === 'on' ? btn('Restart', () => jam('restart')) : null, r === 'on' || r === 'starting' ? btn('Turn off', () => jam('stop')) : null, r === 'off' || r === 'failed' ? btn(`Start ${S.james}`, () => jam('start'), 'go') : null)), body));
+  drawChip();
+  ({ live: livePage, memory: memoryPage, persona: personaPage, model: modelPage, discord: discordPage, voice: voicePage })[J.page]();
+}
+function openPage(k) { J.page = k; jamesPage($('under')); }
+const heading = (title, ...kids) => el('h1', {}, title, el('span', { className: 'grow' }), ...kids);
+const notOn = () => S.run.state === 'elsewhere' ? `${S.james} is still running in the old window. Close that window and he starts here by himself.` : S.run.state === 'starting' ? `${S.james} is starting. His model takes a little while to load.` : S.run.state === 'failed' || S.run.state === 'nomodel' ? S.run.note : S.run.state === 'stopping' ? `${S.james} is shutting down.` : `${S.james} is off.`;
+const on = () => S?.run.state === 'on';
+
+// ---- Live ----
+function livePage() {
+  const feed = el('div', { id: 'feed' }), words = area('', { rows: 1, placeholder: `Talk to ${S.james}`, id: 'say' });
+  const stop = btn('Stop', () => api('POST', '/api/stop-talking'), ''); stop.id = 'stop';
+  const send = async () => {
+    const t = words.value.trim(); if (!t || !on()) return;
+    words.value = ''; J.echo = t; drawFeed(true);
+    try { await api('POST', '/api/say', { text: t }); } catch (err) { J.feed.push({ type: 'error', time: Date.now(), where: S.james, message: err.message }); }
+    J.echo = ''; await poll();
+  };
+  words.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+  body.replaceChildren(el('div', { className: 'live' }, el('div', { id: 'facts' }), feed, el('div', { className: 'talk' }, words, btn('Send', send, 'go'), stop)));
+  drawFeed(true); drawStats(); if (on()) words.focus();
+}
+function entry(e) {
+  const t = el('time', { textContent: clock(e.time) }), line = (cls, ...kids) => el('div', { className: `ev ${cls}` }, t, el('div', {}, ...kids)), b = (x) => el('b', { textContent: `${x} ` });
+  if (e.type === 'heard') return line(new RegExp(`\\b${S.james}\\b`, 'i').test(e.text ?? '') ? '' : 'room', b(e.who), e.text);
+  if (e.type === 'turn') {
+    const reply = e.text ? el('div', { className: 'reply' }, b(S.james), e.text, e.stopped ? el('small', { textContent: ' cut off' }) : null, e.firstSentenceMs ? el('small', { textContent: ` ${secs(e.firstSentenceMs)}` }) : null) : null;
+    return /^voice/.test(e.where ?? '') ? (reply ? line('', reply) : null) : line('', el('div', {}, b(e.who), e.heard), reply);
+  }
+  if (e.type === 'error') return line('bad', `${e.where}: ${e.message}`);
+  return line('sys', e.type === 'search' ? `Searched for ${e.message}` : e.type === 'kept' ? `Memory: ${e.message}` : e.message ?? e.why ?? e.type);
+}
+function drawFeed(toEnd) {
+  const box = $('feed'); if (!box) return;
+  const end = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const extra = [];
+  if (J.echo) extra.push(el('div', { className: 'ev' }, el('time', { textContent: clock(Date.now()) }), el('div', {}, el('b', { textContent: `${S.owner} ` }), J.echo)));
+  if (J.status?.thinking) extra.push(el('div', { className: 'ev' }, el('time'), el('div', {}, el('div', { className: 'reply' }, el('b', { textContent: `${S.james} ` }), J.status.saying || 'is thinking'))));
+  box.replaceChildren(...(on() || J.feed.length ? [] : [nothing(notOn())]), ...J.feed.map(entry).filter(Boolean), ...extra);
+  if (!on() && J.feed.length) box.append(nothing(notOn()));
+  if (end) box.scrollTop = box.scrollHeight;
+}
+function drawStats() {
+  const box = $('facts'), s = J.status; if (!box) return;
+  const p = (text, look) => el('span', { className: `pill ${look}` }, el('i'), text);
+  box.replaceChildren(...(on() && s ? [p(s.engine ? s.model.replace(/\.gguf$/, '') : 'Model not loaded', s.engine ? 'good' : 'bad'), p(s.discord ? `Discord: ${s.discord}` : s.discordProblem || 'Discord: connecting', s.discord && !s.discordProblem ? 'good' : s.discordProblem ? 'bad' : 'busy'), s.call ? p(s.call, 'good') : null, el('span', { className: 'grow' }), el('span', { className: 'num', title: 'Time to his first sentence: the last answer, and the average of the last 20', textContent: `First sentence ${secs(s.lastFirstSentenceMs)}, average ${secs(s.firstSentenceAvgMs)}` })] : []).filter(Boolean));
+  const stop = $('stop'); if (stop) stop.disabled = !(s?.talking || s?.thinking);
+}
+let polling = false;
+async function poll() {
+  if (polling || !S) return; polling = true;
+  try {
+    if (!on()) { if (J.status) { J.status = null; drawChip(); drawStats(); } return; }
+    const was = JSON.stringify([J.status?.thinking, J.status?.saying]);
+    J.status = await api('GET', '/api/status'); drawChip(); drawStats();
+    const more = await api('GET', `/api/log?after=${J.after}`);
+    if (more.length) { J.after = more.at(-1).time; J.feed = [...J.feed, ...more].slice(-300); if (J.echo && more.some((e) => e.type === 'turn' && e.heard === J.echo)) J.echo = ''; }
+    if (more.length || was !== JSON.stringify([J.status.thinking, J.status.saying])) drawFeed();
+  } catch { /* he is going down or coming up; the next look says so */ } finally { polling = false; }
+}
+setInterval(poll, 700);
+
+// ---- Memory ----
+async function memoryPage() {
+  const tabs = { facts: 'Facts', projects: 'Projects', story: 'Story', lines: 'Everything said', talk: 'In view now', find: 'Search by meaning' };
+  const out = el('div'), n = note();
+  body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Memory', n), el('div', { className: 'pick' }, ...Object.entries(tabs).map(([k, t]) => el('button', { className: k === J.mem ? 'on' : '', textContent: t, onclick: () => { J.mem = k; memoryPage(); } }))), out));
+  if (!on()) { out.replaceChildren(nothing(`${notOn()} His memory can be opened while he's on.`)); return; }
+  const change = (b) => tryTo(n, async () => { await api('POST', '/api/memory', b); await memoryPage(); });
+  const here = J.mem;
+  await tryTo(n, async () => {
+    if (here === 'lines') return linesView(out, n);
+    if (here === 'find') return findView(out, n);
+    if (here === 'talk') return talkView(out);
+    const m = await api('GET', '/api/memory');
+    if (J.mem === here) out.replaceChildren(...({ facts: factsView, projects: projectsView, story: storyView })[here](m, change));
+  });
+}
+function editRow(show, fields, save, remove, removeText = 'Remove') {
+  const row = el('div', { className: 'row top' });
+  const view = () => row.replaceChildren(show, btn('Edit', edit), remove ? sureBtn(removeText, 'Click again', remove) : '');
+  const edit = () => { const f = fields(); row.replaceChildren(el('div', { className: 'editing' }, ...f), btn('Save', () => save(...f.map((x) => x.value)), 'go'), btn('Cancel', view)); f.at(-1).focus(); };
+  view(); return row;
+}
+const searchable = (rows, placeholder) => { const i = input('', { placeholder, oninput: () => { for (const r of rows) r.hidden = !r.textContent.toLowerCase().includes(i.value.toLowerCase()); } }); return i; };
+function factsView(m, change) {
+  const rows = m.facts.map((f) => editRow(el('div', { className: 'main plain' }, el('b', { textContent: f.about }), el('span', { textContent: f.fact }), el('small', { textContent: `${day(f.updated)}${f.source ? `, ${f.source}` : ''}` })),
+    () => [input(f.about), area(f.fact)], (about, fact) => change({ do: 'fact_edit', id: f.id, about, fact }), () => change({ do: 'fact_remove', id: f.id })));
+  const about = input('', { placeholder: 'Who or what' }), fact = input('', { placeholder: 'The fact, as a sentence' }); fact.style.flex = '1';
+  return [el('div', { className: 'line' }, about, fact, btn('Add', () => change({ do: 'fact_add', about: about.value, fact: fact.value }))), el('div', { className: 'line' }, searchable(rows, `Search ${m.facts.length} facts`)),
+    ...(rows.length ? rows : [nothing('No facts yet.')]),
+    ...(m.removed.length ? [el('h2', { textContent: 'Removed' }), ...m.removed.map((f) => el('div', { className: 'row top' }, el('div', { className: 'main plain' }, el('b', { textContent: f.about }), el('span', { textContent: f.fact })), btn('Put back', () => change({ do: 'fact_back', id: f.id })), sureBtn('Delete for good', 'Click again', () => change({ do: 'fact_delete', id: f.id }))))] : [])];
+}
+function projectsView(m, change) {
+  const name = input('', { placeholder: 'A new project\'s name' });
+  const KINDS = { todo: 'Open', done: 'Done', decision: 'Decisions', note: 'Notes' };
+  return [el('div', { className: 'line' }, name, btn('Add', () => change({ do: 'project_add', name: name.value }))), ...(m.projects.length ? [] : [nothing('No projects yet.')]), ...m.projects.map((p) => {
+    const f = { name: input(p.name), goal: area(p.goal), state: area(p.state), next: area(p.next) };
+    const status = el('select', {}, ...[...new Set(['active', 'paused', 'done', p.status])].map((x) => el('option', { value: x, textContent: x, selected: x === p.status })));
+    const item = (i) => editRow(el('div', { className: 'main plain' }, el('span', { textContent: i.text })), () => [area(i.text)], (text) => change({ do: 'item_edit', id: i.id, text }), () => change({ do: 'item_remove', id: i.id }));
+    const add = area('', { rows: 1, placeholder: 'Add to this project' }), kind = el('select', {}, ...Object.entries(KINDS).map(([v, t]) => el('option', { value: v, textContent: t })));
+    const tick = (i) => { const r = item(i); r.prepend(el('input', { type: 'checkbox', checked: i.kind === 'done', title: 'Done', onchange: (e) => change({ do: 'item_edit', id: i.id, kind: e.target.checked ? 'done' : 'todo' }) })); return r; };
+    return el('details', {}, el('summary', {}, el('b', { textContent: p.name }), el('small', { textContent: ` ${p.status}, ${day(p.updated)}` })),
+      el('div', { className: 'form' }, 'Name', f.name, 'Goal', f.goal, 'Where it stands', f.state, 'Next', f.next, 'Status', status),
+      el('div', { className: 'line' }, btn('Save', () => change({ do: 'project_edit', id: p.id, name: f.name.value, goal: f.goal.value, state: f.state.value, next: f.next.value, status: status.value }), 'go'), sureBtn('Delete project', 'Click again to delete it', () => change({ do: 'project_remove', id: p.id }))),
+      ...Object.entries(KINDS).flatMap(([k, t]) => { const l = p.items.filter((i) => i.kind === k); return l.length ? [el('h2', { textContent: t }), ...l.map(k === 'todo' || k === 'done' ? tick : item)] : []; }),
+      el('div', { className: 'line' }, add, kind, btn('Add', () => add.value.trim() && change({ do: 'item_add', project: p.id, kind: kind.value, text: add.value }))));
+  })];
+}
+function storyView(m, change) {
+  const rows = m.story.map((e) => editRow(el('div', { className: 'main plain' }, el('b', { textContent: day(e.at) }), el('span', { textContent: e.summary })), () => [area(e.summary, { rows: 5 })], (summary) => change({ do: 'story_edit', id: e.id, summary }), () => change({ do: 'story_remove', id: e.id })));
+  return [el('div', { className: 'line' }, searchable(rows, 'Search the story')), ...(rows.length ? rows : [nothing('No story yet.')])];
+}
+async function linesView(out, n) {
+  const find = input('', { placeholder: 'Search every line ever said' }), list = el('div'), more = btn('Older', () => fill(true)); let last;
+  const fill = async (older) => {
+    const got = await api('GET', `/api/memory/lines?find=${encodeURIComponent(find.value)}${older && last ? `&before=${last}` : ''}`);
+    if (!older) list.replaceChildren();
+    last = got.at(-1)?.id; more.hidden = got.length < 100;
+    list.append(...got.map((l) => { const row = el('div', { className: 'row top' }, el('time', { textContent: `${day(l.at)} ${clock(l.at)}` }), el('div', { className: 'main plain' }, el('b', { textContent: l.who }), el('span', { textContent: l.text })), sureBtn('Delete', 'Click again', () => tryTo(n, async () => { await api('POST', '/api/memory', { do: 'line_remove', id: l.id }); row.remove(); }))); return row; }));
+    if (!list.children.length) list.append(nothing('Nothing matches.'));
+  };
+  find.oninput = () => fill(); out.replaceChildren(el('div', { className: 'line' }, find), list, more); await fill();
+}
+function findView(out, n) {
+  const about = input('', { placeholder: 'What to look for, in your own words' }), list = el('div');
+  about.onkeydown = (e) => { if (e.key === 'Enter') tryTo(n, async () => { const got = await api('GET', `/api/memory/find?about=${encodeURIComponent(about.value)}`); const K = { fact: 'Fact', episode: 'Story', talk: 'Said' }; list.replaceChildren(...(got.length ? got.map((h) => el('div', { className: 'row top' }, el('div', { className: 'main plain' }, el('b', { textContent: K[h.kind] }), el('span', { textContent: h.text })))) : [nothing('Nothing like that in his memory.')])); }); };
+  out.replaceChildren(el('p', { className: 'empty', textContent: 'This is how he looks things up himself. Press Enter to search.' }), el('div', { className: 'line' }, about), list); about.focus();
+}
+async function talkView(out) {
+  const h = await api('GET', '/api/history');
+  out.replaceChildren(el('p', { className: 'empty', textContent: 'The conversation he\'s carrying word for word. Clearing it leaves his facts, projects and story alone.' }), el('div', { className: 'line' }, sureBtn('Clear it', 'Click again to clear', async () => { await api('POST', '/api/history/clear'); memoryPage(); })), ...(h.length ? h.slice(-200).map((m) => el('div', { className: `said ${m.role}`, textContent: m.content })) : [nothing('Nothing yet.')]));
+}
+
+// ---- Persona ----
+async function personaPage() {
+  const n = note();
+  if (!on()) { body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Persona'), nothing(`${notOn()} His persona can be changed while he's on.`))); return; }
+  const words = area('', { className: 'text persona' });
+  body.replaceChildren(el('div', { className: 'sheet wide full' }, heading('Persona', n, btn('Save', () => tryTo(n, async () => { await api('PUT', '/api/persona', { text: words.value }); return 'Saved. He\'s reading it now.'; }), 'go')), words));
+  await tryTo(n, async () => { words.value = (await api('GET', '/api/persona')).text; });
+}
+
+// ---- Settings pages ----
+const field = (label, small, control) => el('div', { className: 'set' }, el('label', {}, label, small ? el('small', { textContent: small }) : null), control);
+const secret = (saved, what) => input('', { type: 'password', placeholder: saved ? 'Saved. Type here to replace it' : what });
+// Saves, then restarts him if he's on (he reads his settings when he starts).
+async function saveAll(n, changes) {
+  const some = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+  await jam('save', some);
+  if (S.run.state === 'nomodel') { jam('start').catch(() => {}); return changes.MODEL_PATH ? `Saved. ${S.james} is starting on it.` : 'Saved.'; }
+  if (on() || S.run.state === 'failed' || S.run.state === 'starting') { jam('restart').catch(() => {}); return `Saved. ${S.james} is restarting with it.`; }
+  return 'Saved.';
+}
+const typed = (i) => i.value.trim() || undefined; // a key left empty stays as it was
+
+async function modelPage() {
+  const n = note(), [list, { values: v, installed }] = await Promise.all([jam('models'), jam('settings')]);
+  if (J.page !== 'model') return;
+  const use = (p) => tryTo(n, () => saveAll(n, { MODEL_PATH: p, ENGINE_CPU_LAYERS: '', ENGINE_GPU_LAYERS: '' }));
+  const ctx = input(v.ENGINE_CONTEXT, { placeholder: '65536', inputMode: 'numeric' }), gpu = input(v.ENGINE_GPU_LAYERS, { placeholder: 'Automatic', inputMode: 'numeric' }), cpu = input(v.ENGINE_CPU_LAYERS, { placeholder: 'Automatic', inputMode: 'numeric' });
+  const search = v.EMBED_MODEL_PATH, useSearch = (p) => tryTo(n, () => saveAll(n, { EMBED_MODEL_PATH: p }));
+  const picked = el('div', { className: 'line' }, el('span', { textContent: search ? search.split(/[\\/]/).at(-1) : installed ? 'None. He searches his memory by words.' : 'bge-m3' }), btn('Choose', async () => { const p = await jam('chooseModel'); if (p) useSearch(p); }), search ? btn(installed ? 'Use none' : 'Use bge-m3', () => useSearch('')) : null);
+  body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Model', n),
+    ...(list.some((m) => m.now) ? [] : [el('p', { textContent: `Choose the model ${S.james} thinks with. Any chat model in a .gguf file works, as long as this PC can hold it. Ones in your Downloads folder show up here by themselves.` })]),
+    ...list.map((m) => el('div', { className: `row card${m.now ? ' now' : ''}` }, el('div', { className: 'main plain' }, el('b', { textContent: m.name }), el('small', { textContent: `${size(m.size)}${m.tuned ? ', tuned for this PC' : ''}` })), m.now ? el('span', { className: 'pill good' }, el('i'), 'In use') : btn('Use this one', () => use(m.path)))),
+    el('div', { className: 'line' }, btn(list.length ? 'Choose another file' : 'Choose a file', async () => { const p = await jam('chooseModel'); if (p) use(p); })),
+    el('h2', { textContent: 'How it runs' }),
+    field('Context', 'How many tokens it can hold at once, his conversation and background memory work together.', ctx),
+    field('Layers on the graphics card', 'Empty lets him work it out.', gpu), field('Expert layers kept in RAM', 'For mixture-of-experts models too big for the card. Empty lets him work it out.', cpu),
+    field('Memory search model', 'An embedding model (.gguf) lets him find things in his memory by what they mean.', picked),
+    el('div', { className: 'line end' }, btn('Save and restart him', () => tryTo(n, () => saveAll(n, { ENGINE_CONTEXT: ctx.value, ENGINE_GPU_LAYERS: gpu.value, ENGINE_CPU_LAYERS: cpu.value })), 'go'))));
+}
+
+async function discordPage() {
+  const n = note(), { values: v, saved } = await jam('settings');
+  if (J.page !== 'discord') return;
+  const token = secret(saved.DISCORD_TOKEN, 'Paste the bot token'), name = input(v.BOT_NAME), owner = input(v.OWNER_NAME), ids = input(v.OWNER_IDS, { placeholder: 'A long number' }), chans = input(v.CHAT_CHANNEL_IDS, { placeholder: 'Every channel he can see' });
+  const how = el('div', { className: 'check' });
+  const look = async (t) => {
+    how.replaceChildren(el('span', { className: 'empty', textContent: 'Checking with Discord' }));
+    const d = await jam('discord', t);
+    how.replaceChildren(el('span', { className: `pill ${d.ok ? 'good' : 'bad'}` }, el('i'), d.ok ? `The token works: ${d.name}` : d.why), ...(d.ok && d.reads === false ? [el('span', { className: 'pill bad' }, el('i'), 'Message Content Intent is off, so he can\'t read messages')] : []),
+      ...(d.portal ? [btn('Open his page on Discord', () => go('newTab', d.portal))] : []), ...(d.invite ? [btn('Add him to a server', () => go('newTab', d.invite))] : []));
+    return d;
+  };
+  body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Discord', n), how,
+    ...(saved.DISCORD_TOKEN ? [] : [el('p', { textContent: 'He needs a bot of his own on Discord. Make one in the developer portal, open its Bot page, turn on Message Content Intent, then copy the token here.' }), el('div', { className: 'line' }, btn('Open the developer portal', () => go('newTab', 'https://discord.com/developers/applications')))]),
+    field('Bot token', 'Kept on this PC, and never shown again once saved.', token),
+    field('Your Discord user ID', 'How he knows it\'s you. In Discord, turn on Developer Mode, then right-click your name and choose Copy User ID. Put a comma between several.', ids),
+    field('His name', 'What people say to get him to answer.', name), field('Your name', '', owner), field('Text channels where he listens for his name', 'Channel IDs with commas between them. He always answers direct messages and mentions.', chans),
+    el('div', { className: 'line end' }, btn('Save and restart him', () => tryTo(n, async () => {
+      if (!name.value.trim()) throw new Error('he needs a name');
+      if (!/^\s*\d{15,21}(\s*,\s*\d{15,21})*\s*$/.test(ids.value)) throw new Error('your Discord user ID is a number of 17 to 20 digits');
+      if (typed(token)) { const d = await look(typed(token)); if (!d.ok) throw new Error(`${d.why} Nothing was saved.`); }
+      const said = await saveAll(n, { DISCORD_TOKEN: typed(token), OWNER_IDS: ids.value, BOT_NAME: name.value, OWNER_NAME: owner.value, CHAT_CHANNEL_IDS: chans.value });
+      token.value = ''; token.placeholder = 'Saved. Type here to replace it'; return said;
+    }), 'go'))));
+  if (saved.DISCORD_TOKEN) look().catch(() => {});
+}
+
+async function voicePage() {
+  const n = note(), { values: v, saved } = await jam('settings');
+  if (J.page !== 'voice') return;
+  const fish = secret(saved.FISH_API_KEY, 'Fish Audio key'), groq = secret(saved.GROQ_API_KEY, 'Groq key'), voice = input(v.FISH_VOICE_ID, { placeholder: 'Fish Audio voice ID' }), model = input(v.FISH_TTS_MODEL, { placeholder: 's1' });
+  const quiet = input(v.VOICE_SILENCE_MS, { placeholder: '800', inputMode: 'numeric' }), short = input(v.VOICE_MIN_UTTERANCE_MS, { placeholder: '1000', inputMode: 'numeric' });
+  body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Voice and hearing', n),
+    el('h2', { textContent: 'His voice' }), field('Fish Audio key (optional)', 'Without one he uses the voice that comes with Windows. Never shown again once saved.', fish), field('Voice ID', '', voice), field('Voice model', '', model),
+    el('div', { className: 'line' }, btn('Hear the saved voice', () => tryTo(n, async () => { n.say('Getting it'); const a = new Audio(await jam('sample')); await a.play(); return 'Playing.'; }))),
+    el('h2', { textContent: 'His hearing' }), field('Groq key (optional)', 'He hears on this PC, with no key. With one, speech is sent to Groq\'s larger model instead.', groq),
+    field('Silence that ends a line', 'In thousandths of a second. Shorter answers sooner but can cut people off.', quiet), field('Shortest speech he listens to', 'In thousandths of a second. Anything shorter is taken for noise.', short),
+    el('div', { className: 'line end' }, btn('Save and restart him', () => tryTo(n, async () => { const said = await saveAll(n, { FISH_API_KEY: typed(fish), GROQ_API_KEY: typed(groq), FISH_VOICE_ID: voice.value, FISH_TTS_MODEL: model.value, VOICE_SILENCE_MS: quiet.value, VOICE_MIN_UTTERANCE_MS: short.value }); for (const i of [fish, groq]) if (i.value) { i.value = ''; i.placeholder = 'Saved. Type here to replace it'; } return said; }), 'go'))));
+}
+
+// Before he has ever been set up, the app opens on what he needs first: a model, then Discord.
+Promise.all([jam('settings'), jam('models')]).then(([{ saved }, list]) => { const need = !list.some((m) => m.now) ? 'model' : !saved.DISCORD_TOKEN ? 'discord' : ''; if (need) { J.page = need; if (S?.panel === 'james') jamesPage($('under')); } }).catch(() => {});

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+data/
+logs/
+backups/
+installer/parts/
+tools/laya/hub/
+tools/laya/heads/
+tools/laya/teach/
+tools/laya/venv*/
+__pycache__/
+.env*
+persona.md

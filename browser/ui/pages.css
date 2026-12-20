@@ -1,0 +1,77 @@
+/* James's own pages, his fixed tab, and how he is, in the toolbar. Colors come from ui.css. */
+:root { --green: #1b8a5d; --green-soft: #e2f4ec; --red-soft: #fcebeb; }
+#jamestab { height: 33px; flex: none; padding: 0 16px; border-radius: 8px 8px 0 0; font-weight: 600; color: var(--muted); display: flex; align-items: center; }
+#jamestab:hover { background: #ffffff80; }
+#jamestab.front { background: var(--card); color: var(--text); }
+.chip { height: 30px; padding: 0 11px; display: flex; align-items: center; gap: 7px; flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip:hover { background: #0f27500f; }
+.chip i, .pill i, .how i { width: 8px; height: 8px; border-radius: 50%; background: #aab4c3; flex: none; }
+.good i { background: var(--green); }
+.busy i { background: var(--blue); }
+.bad i { background: var(--red); }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 6px; background: #e9eef6; font-size: 12.5px; }
+.pill.good { background: var(--green-soft); }
+.pill.busy { background: var(--blue-soft); }
+.pill.bad { background: var(--red-soft); }
+
+main.own { padding: 0; overflow: hidden; }
+.james { display: flex; height: 100%; }
+.side { width: 208px; flex: none; background: #eaf0f8; border-right: 1px solid var(--line); padding: 22px 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.side h1 { margin: 0 10px 2px; }
+.side .how { display: flex; align-items: center; gap: 7px; color: var(--muted); margin: 0 10px 16px; min-height: 19px; }
+.side > button { text-align: left; padding: 8px 10px; font-size: 13.5px; }
+.side > button:hover { background: #ffffff90; }
+.side > button.on { background: var(--card); font-weight: 600; }
+.side .power { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+.jpage { flex: 1; min-width: 0; overflow-y: auto; padding: 26px 32px; }
+.sheet.wide { max-width: 900px; margin: 0; }
+.sheet.full { height: 100%; display: flex; flex-direction: column; }
+.note { font-size: 13px; font-weight: 400; color: var(--green); }
+.note.bad { color: var(--red); }
+
+.live { height: 100%; display: flex; flex-direction: column; gap: 12px; }
+#facts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 27px; }
+#facts .grow { flex: 1; }
+.num { color: var(--muted); font-variant-numeric: tabular-nums; }
+#feed { flex: 1; min-height: 0; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; user-select: text; }
+.ev { display: flex; gap: 12px; }
+.ev > div { min-width: 0; overflow-wrap: anywhere; }
+.ev time { width: 62px; flex: none; color: var(--muted); font-size: 12px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.ev.room, .ev.sys { color: var(--muted); }
+.ev.sys { font-size: 12.5px; }
+.ev.bad { color: var(--red); font-size: 12.5px; }
+.ev small { color: var(--muted); }
+.reply { background: var(--blue-soft); border-radius: 8px; padding: 8px 12px; margin-top: 2px; white-space: pre-wrap; }
+.talk { display: flex; gap: 8px; align-items: stretch; }
+.talk textarea { flex: 1; resize: none; font-size: 14px; padding: 10px 12px; field-sizing: content; max-height: 160px; }
+textarea.text { font: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; background: #fff; color: var(--text); resize: vertical; width: 100%; user-select: text; }
+textarea.text:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
+textarea.persona { flex: 1; min-height: 240px; resize: none; font-size: 14px; line-height: 1.6; padding: 16px 18px; }
+
+.pick { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 14px; }
+.pick button { padding: 6px 12px; color: var(--muted); }
+.pick button:hover { background: #0f27500f; }
+.pick button.on { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.line { margin-bottom: 10px; }
+.line.end { justify-content: flex-end; margin-top: 16px; }
+.line > input.text { flex: 1; min-width: 0; max-width: 520px; }
+.line > textarea.text { width: auto; flex: 1; }
+.row.top { align-items: flex-start; }
+.row .main.plain { cursor: default; user-select: text; }
+.row .main.plain b, .row .main.plain small, .row .main.plain span { white-space: pre-wrap; overflow: visible; display: block; overflow-wrap: anywhere; }
+.row.top time { width: 136px; padding-top: 1px; }
+.row > input[type=checkbox] { margin-top: 4px; }
+.row.card { background: #fff; border: 1px solid var(--line); padding: 12px 16px; margin-bottom: 8px; }
+.row.card.now { border-color: var(--green); }
+.editing { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+details { background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 0 16px; margin-bottom: 8px; }
+details[open] { padding-bottom: 12px; }
+summary { cursor: pointer; padding: 11px 0; font-size: 14px; }
+summary small { color: var(--muted); }
+details .row:hover { background: var(--bg); }
+.form { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; align-items: start; margin-bottom: 12px; color: var(--muted); }
+.form select { justify-self: start; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; border-radius: 8px; background: #fff; margin-bottom: 6px; user-select: text; }
+.said.assistant { background: var(--blue-soft); }
+.check { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; min-height: 30px; }
+@media (max-width: 760px) { .side { width: 150px; } .jpage { padding: 18px; } .set { flex-wrap: wrap; } .set .text { width: 100%; } }

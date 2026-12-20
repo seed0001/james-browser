@@ -1,0 +1,20 @@
+{
+  "for_him": {
+    "type": "choice",
+    "instructions": "People are in a voice call that has an AI in it. The new line doesn't use the AI's name. Who is the new line said to: the AI, or someone or something else?",
+    "criteria": {
+      "ai": "said to the AI: it carries on what the person and the AI were just talking about, answers what the AI asked, reacts to what the AI said, or asks or tells the AI (\"you\") to do something",
+      "room": "not said to the AI: people talking to each other, talking about the AI as he or it, giving orders to some other program, reading out loud, talking to themselves, background sound, or half a word"
+    }
+  },
+  "while_busy": {
+    "type": "choice",
+    "instructions": "An AI is in the middle of doing or saying something for a person. What does the person's new line mean for it?",
+    "criteria": {
+      "keep_going": "they tell the AI to carry on: yes, go ahead, do it, that's right, there you go, approving or encouraging what it is doing",
+      "guide": "they add information or a correction for the task in progress: which person, which item, where it is, what to pick",
+      "stop": "they want the AI to stop or be quiet, or complain that it is going wrong, circling or doing the wrong thing",
+      "new": "they ask for something different, a new request or a question that is not about the task in progress"
+    }
+  }
+}

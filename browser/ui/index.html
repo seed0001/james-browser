@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; media-src data:">
+<title>Browser</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="pages.css">
+</head>
+<body>
+<header id="header">
+  <div id="strip"><button id="jamestab"></button><div id="tabs" role="tablist"></div><button id="new" class="icon" title="New tab (Ctrl+T)"></button></div>
+  <div id="bar">
+    <button id="back" class="icon" title="Back (Alt+Left)"></button>
+    <button id="forward" class="icon" title="Forward (Alt+Right)"></button>
+    <button id="reload" class="icon" title="Reload (Ctrl+R)"></button>
+    <button id="home" class="icon" title="Home"></button>
+    <div id="where"><span id="lock"></span><input id="address" spellcheck="false" autocomplete="off" placeholder="Search or type an address" aria-label="Address"><button id="zoom" title="Back to 100%"></button><button id="key" class="icon" title="Saved sign-ins" hidden></button><button id="star" class="icon" title="Bookmark this page (Ctrl+D)"></button></div>
+    <button id="jameschip" class="chip"></button>
+    <button id="downloads" class="icon" title="Downloads (Ctrl+J)"></button>
+    <button id="menu" class="icon" title="Menu"></button>
+  </div>
+  <div id="suggestions" hidden></div>
+  <div id="marks" hidden></div>
+  <div id="find" hidden><input id="findtext" placeholder="Find on page" spellcheck="false" aria-label="Find on page"><span id="found"></span><button id="findback" class="icon" title="Previous"></button><button id="findnext" class="icon" title="Next"></button><button id="findclose" class="icon" title="Close"></button></div>
+  <div id="asks"></div>
+</header>
+<main id="under"></main>
+<script src="ui.js"></script>
+<script src="pages.js"></script>
+</body>
+</html>

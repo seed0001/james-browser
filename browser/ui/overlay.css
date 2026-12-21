@@ -54,3 +54,14 @@ body.peeking { padding: 0; }
 .toast.leaving { animation: toastout calc(180ms * var(--dur)) var(--ease-out) forwards; }
 @keyframes toastin { from { opacity: 0; transform: translateY(calc(8px * var(--dist))); } }
 @keyframes toastout { to { opacity: 0; transform: translateY(calc(8px * var(--dist))); } }
+.toast.act { display: flex; align-items: center; gap: 12px; } .toast.act span { flex: 1; } .toast .btn { flex: none; }
+
+/* Recording a tab: the card before it starts */
+.record { width: 400px; }
+.record .top { display: flex; align-items: center; gap: 12px; } .record .top b { font-size: 15px; } .record .top small { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 330px; }
+.recdot { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+.record .opt { padding: 4px 0; } .record .more { display: grid; gap: 6px; padding: 6px 0 4px 24px; } .record .more select { width: 100%; } .record .more input[type=range] { flex: 1; accent-color: var(--blue); }
+.record .tg { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; } .record .tg input { accent-color: var(--blue); margin: 0; }
+.record .note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.record .btn.rec { background: var(--red); border-color: var(--red); color: #fff; }
+.record small.num, .record .num { font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }

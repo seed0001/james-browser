@@ -1,6 +1,6 @@
 {
   "name": "atlas",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "main": "src/index.js",
@@ -20,7 +20,8 @@
     "try-installed": "node scripts/try-installed.mjs",
     "try-vault": "node scripts/try-vault.mjs",
     "try-look": "node scripts/try-look.mjs",
-    "try-extras": "node scripts/try-extras.mjs"
+    "try-extras": "node scripts/try-extras.mjs",
+    "try-record": "node scripts/try-record.mjs"
   },
   "dependencies": {
     "@discordjs/voice": "0.19.2",

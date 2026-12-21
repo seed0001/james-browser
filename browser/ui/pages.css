@@ -79,3 +79,6 @@ details .row:hover { background: var(--bg); }
 /* Talking out loud (pages.js, VOICE) */
 .talk .mic { white-space: nowrap; min-width: 118px; }
 .talk .mic.on { background: var(--teal); border-color: var(--teal); color: var(--on-james); }
+/* OpenRouter's models on the Model page: a long list in its own scrolling box. */
+.orlist { max-height: 420px; overflow-y: auto; padding-right: 4px; margin-bottom: 10px; }
+.orlist .row.card { padding: 9px 14px; margin-bottom: 6px; }

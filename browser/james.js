@@ -19,8 +19,8 @@ const API = () => `http://127.0.0.1:${config.dashboardPort}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- Settings ----
-const OPEN = ['BOT_NAME', 'OWNER_NAME', 'OWNER_IDS', 'CHAT_CHANNEL_IDS', 'FISH_VOICE_ID', 'FISH_TTS_MODEL', 'VOICE_SILENCE_MS', 'VOICE_MIN_UTTERANCE_MS', 'MODEL_PATH', 'EMBED_MODEL_PATH', 'ENGINE_CONTEXT', 'ENGINE_CPU_LAYERS', 'ENGINE_GPU_LAYERS'];
-const SECRET = ['DISCORD_TOKEN', 'FISH_API_KEY', 'GROQ_API_KEY'];
+const OPEN = ['BOT_NAME', 'OWNER_NAME', 'OWNER_IDS', 'CHAT_CHANNEL_IDS', 'FISH_VOICE_ID', 'FISH_TTS_MODEL', 'VOICE_SILENCE_MS', 'VOICE_MIN_UTTERANCE_MS', 'MODEL_PATH', 'EMBED_MODEL_PATH', 'ENGINE_CONTEXT', 'ENGINE_CPU_LAYERS', 'ENGINE_GPU_LAYERS', 'MODEL_SOURCE', 'OPENROUTER_MODEL', 'NVIDIA_MODEL'];
+const SECRET = ['DISCORD_TOKEN', 'FISH_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'NVIDIA_API_KEY'];
 const envText = () => { try { return readFileSync(ENV_FILE, 'utf8'); } catch { return ''; } };
 const env = () => dotenv.parse(envText());
 export function settings() {
@@ -50,8 +50,10 @@ const answering = () => fetch(`${API()}/api/status`, { headers: { 'x-key': key }
 export async function start() {
   if (child || run.state === 'starting') return;
   clearTimeout(waiting);
-  const model = env().MODEL_PATH || DEFAULT_MODEL;
-  if (!model || !existsSync(model)) { set('nomodel', model ? `The model he was using isn't there any more (${model}). Choose one on his Model page.` : 'He needs a model to think with. Choose one on his Model page.'); return; }
+  const e = env(), away = AWAY[e.MODEL_SOURCE], model = e.MODEL_PATH || DEFAULT_MODEL;
+  // Thinking at OpenRouter or NVIDIA needs no model on this PC, only the key and which model.
+  if (away && !(e[away.KEY] && e[away.MODEL])) { set('nomodel', `He is set to think at ${away.name}, and that needs a key and a model. Both are on his Model page.`); return; }
+  if (!away && (!model || !existsSync(model))) { set('nomodel', model ? `The model he was using isn't there any more (${model}). Choose one on his Model page.` : 'He needs a model to think with. Choose one on his Model page.'); return; }
   const mine = ++looking;
   if (run.state !== 'elsewhere') set('starting');
   const there = await answering();
@@ -93,7 +95,7 @@ export async function call(method, where, body) {
 
 // ---- Models on this PC ----
 export function models() {
-  const low = (p) => (p ? path.resolve(p).toLowerCase() : ''), now = env().MODEL_PATH || DEFAULT_MODEL, found = [];
+  const low = (p) => (p ? path.resolve(p).toLowerCase() : ''), away = Boolean(AWAY[env().MODEL_SOURCE]), now = env().MODEL_PATH || DEFAULT_MODEL, found = [];
   const look = (dir, deep) => {
     let list; try { list = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const f of list) {
@@ -105,7 +107,7 @@ export function models() {
   };
   for (const d of MODEL_DIRS) look(d, 0);
   if (now && !found.some((m) => low(m.path) === low(now)) && existsSync(now)) found.push({ path: now, name: path.basename(now, '.gguf'), size: statSync(now).size });
-  return found.map((m) => ({ ...m, now: low(m.path) === low(now), tuned: low(m.path) === low(DEFAULT_MODEL) })).sort((a, b) => b.now - a.now || a.name.localeCompare(b.name));
+  return found.map((m) => ({ ...m, now: !away && low(m.path) === low(now), tuned: low(m.path) === low(DEFAULT_MODEL) })).sort((a, b) => b.now - a.now || a.name.localeCompare(b.name));
 }
 
 // ---- Is the Discord token good, and can he read messages? Asked of Discord itself. ----
@@ -135,8 +137,39 @@ async function sample() {
   return `data:audio/mpeg;base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`;
 }
 
+// ---- Thinking somewhere else: OpenRouter, or NVIDIA's free models. Each one's list of models is public (no key
+// needed). Whether a key is good can be asked of OpenRouter for nothing; NVIDIA has nowhere to ask. ----
+const AWAY = {
+  openrouter: { name: 'OpenRouter', KEY: 'OPENROUTER_API_KEY', MODEL: 'OPENROUTER_MODEL', url: () => env().OPENROUTER_URL || 'https://openrouter.ai/api/v1' },
+  nvidia: { name: 'NVIDIA', KEY: 'NVIDIA_API_KEY', MODEL: 'NVIDIA_MODEL', url: () => env().NVIDIA_URL || 'https://integrate.api.nvidia.com/v1' },
+};
+const lists = {};
+async function awayModels(id) {
+  const A = AWAY[id]; if (!A) throw new Error('not one of his');
+  if (lists[id] && Date.now() - lists[id].at < 3600_000) return lists[id].list;
+  const res = await fetch(`${A.url()}/models`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`${A.name} answered ${res.status}`);
+  const per = (p) => (p == null || p === '' || Number.isNaN(Number(p)) ? null : Number(p) * 1e6); // dollars for a million tokens
+  // OpenRouter says what each holds, costs and whether it calls tools; NVIDIA gives only the names (tools: null, not known).
+  const list = ((await res.json()).data ?? []).map((m) => ({ id: String(m.id), name: String(m.name || m.id), context: Number(m.context_length) || 0, in: per(m.pricing?.prompt), out: per(m.pricing?.completion), tools: m.supported_parameters ? m.supported_parameters.includes('tools') : null })).sort((a, b) => a.name.localeCompare(b.name));
+  lists[id] = { at: Date.now(), list };
+  return list;
+}
+async function awayKey(id, k) {
+  if (id !== 'openrouter') throw new Error('not one of his');
+  k ||= env().OPENROUTER_API_KEY;
+  if (!k) return { ok: false, why: 'No key yet.' };
+  try {
+    const res = await fetch(`${AWAY.openrouter.url()}/key`, { headers: { Authorization: `Bearer ${k}` }, signal: AbortSignal.timeout(10_000) });
+    if (res.status === 401) return { ok: false, why: 'OpenRouter says this key isn\'t valid.' };
+    if (!res.ok) return { ok: false, why: `OpenRouter answered ${res.status}.` };
+    const d = (await res.json()).data ?? {};
+    return { ok: true, left: d.limit_remaining ?? null };
+  } catch (err) { return { ok: false, why: `OpenRouter couldn't be reached (${err.message}).` }; }
+}
+
 const ASK = {
-  call, desk, settings, models, start, stop, restart, sample, save,
+  call, desk, settings, models, start, stop, restart, sample, save, awayModels, awayKey,
   discord: (token) => discord(token || undefined),
   async chooseModel() { const { filePaths: [p] } = await dialog.showOpenDialog(hooks.win(), { title: 'Choose a model', defaultPath: MODEL_DIRS.find((d) => existsSync(d)), filters: [{ name: 'Models', extensions: ['gguf'] }], properties: ['openFile'] }); return p ?? null; },
 };

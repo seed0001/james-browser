@@ -297,7 +297,18 @@ try {
   if (brought) log('memory', { message: `brought ${brought} lines of the conversation so far into his memory` });
   meaning.load();
   const search = meaning.start().then(() => meaning.catchUp()).catch((err) => log('error', { where: 'memory search', message: err.message }));
-  await engine.start();
+  const A = config.away;
+  if (A) {
+    // Thinking somewhere else: no engine on this PC. What is missing is said now, not at his first answer.
+    if (!A.key) throw new Error(`there is no ${A.name} key yet (his Model page)`);
+    if (!A.model) throw new Error(`no ${A.name} model is chosen yet (his Model page)`);
+    if (A.id === 'openrouter') { // OpenRouter can be asked whether the key is good, for nothing
+      const ok = await fetch(`${A.url}/key`, { headers: { Authorization: `Bearer ${A.key}` }, signal: AbortSignal.timeout(10_000) }).then((r) => r.status, () => 0);
+      if (ok === 401) throw new Error('OpenRouter refused the key (his Model page)');
+      if (!ok) throw new Error('OpenRouter can\'t be reached; is this PC online?');
+    }
+    log('engine', { message: `thinking at ${A.name} with ${A.model}` });
+  } else await engine.start();
   await Promise.all([brain.warm(), search]);
   keeper.start();
 } catch (err) {

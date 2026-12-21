@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; font-src 'self'; media-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; font-src 'self'; media-src data: file:">
 <title>Browser</title>
 <link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="pages.css">
@@ -20,6 +20,7 @@
     <button id="home" class="icon" title="Home"></button>
     <div id="where"><div class="fill"></div><button id="site" hidden></button><span id="lock"></span><input id="address" spellcheck="false" autocomplete="off" placeholder="Search or type an address" aria-label="Address"><span id="addrview"></span><button id="zoom" title="Back to 100%"></button><button id="key" class="icon" title="Saved sign-ins" hidden></button><button id="star" class="icon" title="Bookmark this page (Ctrl+D)"></button></div>
     <div id="exts"></div>
+    <div id="recbar" hidden></div>
     <button id="jameschip" class="chip"></button>
     <button id="downloads" class="icon" title="Downloads (Ctrl+J)"></button>
     <button id="menu" class="icon" title="Menu"></button>
@@ -44,5 +45,6 @@
 <script src="web.js"></script>
 <script src="analytics.js"></script>
 <script src="home.js"></script>
+<script src="recordings.js"></script>
 </body>
 </html>

@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld('browser', {
   pick: (id) => ipcRenderer.send('overlay-pick', id),
   answer: (value) => ipcRenderer.send('overlay-answer', value),
   close: () => ipcRenderer.send('overlay-close'),
+  toast: (id) => ipcRenderer.send('overlay-toast', id),
   do: () => {},
 });

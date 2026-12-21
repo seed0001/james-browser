@@ -47,6 +47,12 @@ export const config = {
   // Text channels where he reads every message for his name; DMs and @mentions are always read.
   chatChannelIds: list(env.CHAT_CHANNEL_IDS),
   dashboardPort: num(env.DASHBOARD_PORT, 4699),
+  // Where he thinks when it isn't the model on this PC (MODEL_SOURCE): OpenRouter or NVIDIA's free models, on the owner's
+  // own key. Then every line of his goes there. null: on this PC.
+  away: ({
+    openrouter: { id: 'openrouter', name: 'OpenRouter', key: env.OPENROUTER_API_KEY || '', model: env.OPENROUTER_MODEL || '', url: env.OPENROUTER_URL || 'https://openrouter.ai/api/v1' },
+    nvidia: { id: 'nvidia', name: 'NVIDIA', key: env.NVIDIA_API_KEY || '', model: env.NVIDIA_MODEL || '', url: env.NVIDIA_URL || 'https://integrate.api.nvidia.com/v1' },
+  })[env.MODEL_SOURCE] ?? null,
 
   engine: {
     dir: env.ENGINE_DIR || (INSTALLED ? path.join(RESOURCES, 'engine') : path.join(SHARED, 'engines', 'llama.cpp-vulkan')),

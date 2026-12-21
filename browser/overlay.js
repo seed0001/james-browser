@@ -93,9 +93,12 @@ export function close(callback = true) {
   was.onClose?.();
   (was.wc && !was.wc.isDestroyed() ? was.wc : win?.webContents)?.focus();
 }
-export function toast(text, kind = 'info', ms = 4000) {
+// act: { label, act } puts a button on it ("Show").
+const toastActs = new Map();
+export function toast(text, kind = 'info', ms = 4000, act = null) {
   const id = nextToast++;
-  toasts.push({ id, text: String(text).slice(0, 200), kind });
+  if (act?.act) { toastActs.set(id, act.act); setTimeout(() => toastActs.delete(id), ms + 500); }
+  toasts.push({ id, text: String(text).slice(0, 200), kind, ...(act?.label && { label: String(act.label) }) });
   if (toasts.length > 3) toasts.shift();
   send('toasts', toasts); place();
   setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); send('toasts', toasts); setTimeout(place, 220); }, ms);
@@ -103,4 +106,5 @@ export function toast(text, kind = 'info', ms = 4000) {
 
 ipcMain.on('overlay-pick', (e, id) => { if (!mine(e) || !open) return; const fn = open.kind === 'menu' ? open.acts.get(Number(id)) : null; const cb = open.callback, back = open.wc && !open.wc.isDestroyed() ? open.wc : win?.webContents; open = null; send('hide'); place(); back?.focus(); try { fn?.(); } catch (err) { console.error('menu', err.message); } cb?.(); });
 ipcMain.on('overlay-close', (e) => { if (mine(e)) close(); });
+ipcMain.on('overlay-toast', (e, id) => { if (!mine(e)) return; const fn = toastActs.get(Number(id)); toastActs.delete(Number(id)); toasts = toasts.filter((t) => t.id !== Number(id)); send('toasts', toasts); setTimeout(place, 220); try { fn?.(); } catch (err) { console.error('toast', err.message); } });
 ipcMain.on('overlay-answer', (e, value) => { if (mine(e) && open?.onAnswer) { try { open.onAnswer(value); } catch (err) { console.error('card', err.message); } } });

@@ -45,12 +45,14 @@ function tabOf(t) {
   const snd = t.sound || t.muted ? el('button', { className: 'snd', title: t.muted ? 'Unmute' : 'Mute', onmousedown: quiet, onclick: () => go('mute', t.id) }, playing ? el('span', { className: 'bars' }, el('i'), el('i'), el('i')) : icon(t.muted ? 'mute' : 'sound')) : null;
   const his = t.working ? el('span', { className: 'his', textContent: S.james, title: t.guest ? `${S.james} is using this one for someone else in the call. None of your sign-ins are in it.` : `${S.james} is using this tab` }) : null;
   const fresh = seenTabs.size && !seenTabs.has(t.id); seenTabs.add(t.id);
-  const tab = el('div', { className: `tab${t.id === S.front && !inJames() ? ' front' : ''}${t.loading ? ' busy' : ''}${t.working ? ' his-tab' : ''}${t.acting ? ' acting' : ''}${fresh ? ' new' : ''}`, draggable: true }, tabFace(t), el('span', { className: 'name', textContent: t.title }), his, snd, x, t.loading ? el('span', { className: 'bar' }) : null);
+  const tab = el('div', { className: `tab${S.recording?.tab === t.id ? ' recording' : ''}${t.id === S.front && !inJames() ? ' front' : ''}${t.loading ? ' busy' : ''}${t.working ? ' his-tab' : ''}${t.acting ? ' acting' : ''}${fresh ? ' new' : ''}`, draggable: true }, tabFace(t), el('span', { className: 'name', textContent: t.title }), his, snd, x, t.loading ? el('span', { className: 'bar' }) : null);
   if (t.tint) tab.style.setProperty('--tint', t.tint);
   tab.onmouseenter = () => peek(t, tab); tab.onmouseleave = unpeek;
   tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', t.id === S.front);
   tab.onclick = (e) => { if (!e.target.closest('button')) go('front', t.id); };
   tab.onauxclick = (e) => { if (e.button === 1) go('closeTab', t.id); };
+  tab.oncontextmenu = (e) => { e.preventDefault(); unpeek(); go('tabMenu', t.id); };
+  if (S.recording?.tab === t.id) tab.prepend(el('span', { className: 'recmark', title: 'Being recorded' }));
   tab.ondragstart = (e) => { unpeek(); e.dataTransfer.setData('text/tab', t.id); tab.classList.add('dragging'); };
   tab.ondragend = () => tab.classList.remove('dragging');
   tab.ondragover = (e) => e.preventDefault();
@@ -81,7 +83,8 @@ function draw() {
   $('jamestab').textContent = S.james; $('jamestab').className = his ? 'front' : '';
   drawChip();
   const vertical = document.documentElement.dataset.vertical === 'on';
-  if (changed('tabs', [S.tabs, S.front, his, vertical, document.documentElement.dataset.tabsound])) {
+  drawRec();
+  if (changed('tabs', [S.tabs, S.front, his, vertical, document.documentElement.dataset.tabsound, S.recording?.tab])) {
     $(vertical ? 'tabs' : 'vtabs').replaceChildren();
     const list = S.tabs.map(tabOf);
     if (vertical) $('vtabs').replaceChildren(el('button', { className: 'btn newv', onclick: () => go('newTab') }, icon('plus'), 'New tab'), ...list); else $('tabs').replaceChildren(...list);
@@ -107,6 +110,24 @@ function draw() {
   const ready = S.update?.state === 'ready' && !S.update.later ? S.update.next : '';
   if (changed('asks', [S.asks, S.offers, ready])) $('asks').replaceChildren(...(ready ? [el('div', { className: 'ask' }, el('span', { textContent: `Version ${ready} is ready. Updating closes ${S.james} and opens it again in under a minute.` }), el('button', { className: 'btn go', textContent: 'Update now', onclick: () => go('updateNow') }), el('button', { className: 'btn', textContent: 'When I close it', onclick: () => go('updateLater') }))] : []), ...S.offers.map((o) => el('div', { className: 'ask' }, el('span', { textContent: `${o.update ? 'Update the saved password' : 'Save the sign-in'}${o.user ? ` for ${o.user}` : ''} on ${o.site.replace(/^https?:\/\//, '')}?` }), el('button', { className: 'btn go', textContent: o.update ? 'Update' : 'Save', onclick: () => go('offer', o.id, 'save') }), el('button', { className: 'btn', textContent: 'Not now', onclick: () => go('offer', o.id, 'no') }), el('button', { className: 'btn', textContent: 'Never for this site', onclick: () => go('offer', o.id, 'never') }))), ...S.asks.map((a) => el('div', { className: 'ask' }, el('span', { textContent: `${a.host} wants to use: ${a.what}` }), el('button', { className: 'btn go', textContent: 'Allow', onclick: () => go('answer', a.id, true) }), el('button', { className: 'btn', textContent: 'Block', onclick: () => go('answer', a.id, false) }))));
   under();
+}
+
+// While a tab is being recorded: the time, pause and stop, at the top whatever is in front. Click the time to go to the tab.
+let recTick = 0;
+function drawRec() {
+  const r = S.recording, bar = $('recbar');
+  bar.hidden = !r; clearInterval(recTick);
+  if (!r) { last.rec = ''; return; }
+  const time = () => { if (r.counting) return `Starting in ${r.counting}`; const s = Math.max(0, Math.floor(((r.pausedAt || Date.now()) - r.since - r.pausedMs) / 1000)); return `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  if (changed('rec', [r.counting, r.pausedAt, r.since, r.tab])) {
+    const t = S.tabs.find((x) => x.id === r.tab);
+    bar.className = `${r.pausedAt ? 'paused' : ''}${r.counting ? ' counting' : ''}`;
+    bar.replaceChildren(
+      el('button', { className: 'when', title: `Recording ${t?.title ?? 'a tab'}. Click to go to it.`, onclick: () => go('recordGoTo') }, el('i'), el('span', { className: 'num', textContent: time() })),
+      r.counting ? null : el('button', { className: 'icon', title: r.pausedAt ? 'Carry on recording' : 'Pause', onclick: () => go('recordPause') }, el('b', { className: r.pausedAt ? 'resume' : 'pause' })),
+      el('button', { className: 'icon stop', title: r.counting ? 'Cancel' : 'Stop and save (Alt+Shift+R)', onclick: () => go('recordStop') }, el('b')));
+  }
+  if (!r.counting && !r.pausedAt) recTick = setInterval(() => { const n = bar.querySelector('.num'); if (n) n.textContent = time(); }, 500);
 }
 
 // A site's icon: the icon address the browser last saw on that site (main.js keeps one per site).
@@ -226,6 +247,7 @@ function under() {
   else if (S.panel === 'web') { if (fresh) webPage(box); }
   else if (S.panel === 'analytics') { if (fresh) analyticsPage(box); }
   else if (S.panel === 'extensions') { if (fresh) extensionsPage(box); }
+  else if (S.panel === 'recordings') { if (fresh) recordingsPage(box); }
   else if (f.error) { if (fresh) errorPage(box, f.error); }
   else if (changed('start', [S.bookmarks, S.downloads.length]) || fresh) newTabPage(box);
 }

@@ -13,6 +13,7 @@ import * as looks from './looks.js';
 import * as overlay from './overlay.js';
 import * as record from './record.js';
 import * as extensions from './extensions.js';
+import * as recorder from './recorder.js';
 
 // The app: James, and the browser he and the owner share. It opens on his own pages (ui/james.js: live, memory, persona,
 // model, Discord, voice); every other tab is a real Chromium page. Everything a person can do here
@@ -109,6 +110,7 @@ function drop(tab) {
   if (i < 0) return;
   tabs.splice(i, 1);
   record.leave(tab); if (tab.who === 'main') record.note('shut');
+  recorder.tabGone(tab);
   for (const a of asks.filter((x) => x.tab === tab)) answerAsk(a.id, false, false);
   for (const o of signins.offers.filter((x) => x.tab === tab)) signins.does.offer(o.id, 'no');
   if (quitting || !win || win.isDestroyed()) return; // the window went first: nothing to put in front
@@ -342,6 +344,42 @@ export const does = {
   noteAdd: (text) => { record.noteAdd(text, config.ownerName); tell('recorded'); },
   noteDone: (id, on) => { record.noteSet(id, { done: on }); tell('recorded'); },
   noteDrop: (id) => { record.noteDrop(id); tell('recorded'); },
+  // Recording a tab (recorder.js): the card first (what goes in), then the bar in the header while it runs.
+  recordCard: async (id) => {
+    const t = cur(id); if (!t) return;
+    if (recorder.state()) return void overlay.toast('Something is already being recorded. Stop it from the bar at the top.', 'info');
+    if (t.blank || t.error) return void overlay.toast('Open a page in the tab first, then record it.', 'info');
+    const { mics, cams } = await recorder.devices();
+    const asked = overlay.card('record', { title: t.title || hostOf(t.url), site: hostOf(t.url), ...recorder.choices(), mics, cams }, (v) => {
+      if (!v?.start) return;
+      overlay.close();
+      recorder.start(t, v.start).then((r) => { if (r?.error) overlay.toast(r.error, 'bad', 6000); });
+    });
+    if (!asked) recorder.start(t).then((r) => { if (r?.error) dialog.showErrorBox('Not recorded', r.error); });
+  },
+  recordToggle: (id) => (recorder.state() ? recorder.stop() : does.recordCard(id)),
+  recordPause: () => recorder.pause(),
+  recordStop: () => recorder.stop(),
+  recordGoTo: () => { const s = recorder.state(), t = s && tabOf(s.tab); if (t) bringFront(t); },
+  recShow: (id) => { panel = 'recordings'; place(); draw(); tell('recordings', { show: id }); },
+  recOpen: (id) => recorder.openFile(Number(id)),
+  recFile: (id) => recorder.showFile(Number(id)),
+  recFolder: () => recorder.openFolder(),
+  recDrag: (id) => recorder.drag(win.webContents, Number(id)),
+  recRename: async (id, name) => { name ??= await askWord('Name this recording', recorder.all().find((r) => r.id === Number(id))?.name ?? '', 'Rename'); if (name?.trim() && recorder.rename(Number(id), name)) tell('recordings', {}); },
+  recRemove: async (id) => { if (await recorder.remove(Number(id))) { tell('recordings', {}); overlay.toast('Moved to the Recycle Bin', 'good'); } },
+  tabMenu: (id) => {
+    const t = tabOf(id); if (!t) return; const s = recorder.state();
+    overlay.popup([
+      s?.tab === t.id ? { label: 'Stop recording', accelerator: 'Alt+Shift+R', click: () => recorder.stop() } : { label: 'Record this tab', accelerator: 'Alt+Shift+R', enabled: !s && !t.blank && !t.error, click: () => does.recordCard(t.id) },
+      { type: 'separator' },
+      { label: t.wc.isAudioMuted() ? 'Unmute' : 'Mute', click: () => does.mute(t.id) },
+      { label: 'Reload', enabled: !t.blank, click: () => does.reload(t.id) },
+      { label: 'Duplicate', enabled: /^(https?|file):/.test(t.url), click: () => openTab(t.url, { who: t.who, after: t, show: false }) },
+      { type: 'separator' },
+      { label: 'Close', accelerator: 'Ctrl+W', click: () => does.closeTab(t.id) },
+    ]);
+  },
   ...extensions.does,
   ...signins.does,
 };
@@ -369,6 +407,7 @@ function shortcut(i) {
   if (k === 'f11') { does.fullscreen(); return true; }
   if (k === 'f12') { does.devtools(); return true; }
   if (k === 'escape' && finding) { does.findEnd(); return true; }
+  if (i.alt && s && !i.control && k === 'r') { does.recordToggle(); return true; }
   return extensions.key(i);
 }
 
@@ -410,6 +449,9 @@ function mainMenu() {
     { label: 'Save as PDF', click: () => does.savePdf() },
     { label: 'Save page', accelerator: 'Ctrl+S', registerAccelerator: false, click: () => does.savePage() },
     { label: 'Page source', accelerator: 'Ctrl+U', registerAccelerator: false, click: () => does.source() },
+    { type: 'separator' },
+    recorder.state() ? { label: 'Stop recording', accelerator: 'Alt+Shift+R', registerAccelerator: false, click: () => recorder.stop() } : { label: 'Record this tab', accelerator: 'Alt+Shift+R', registerAccelerator: false, enabled: Boolean(front && !front.blank && !front.error && !panel), click: () => does.recordCard() },
+    { label: 'Recordings', click: () => does.panel('recordings') },
     { type: 'separator' },
     { label: 'Web of sites', click: () => does.panel('web') },
     { label: 'Analytics', click: () => does.panel('analytics') },
@@ -506,6 +548,7 @@ export function draw() {
       asks: asks.map(({ id, host, what }) => ({ id, host, what })),
       downloads: downloads.map(({ item, ...d }) => d),
       extensions: extensions.buttons(),
+      recording: recorder.state(),
     });
     if (panel === 'extensions') tell('extensions', extensions.list());
   });
@@ -524,6 +567,7 @@ ipcMain.handle('ask', (e, what, ...a) => {
   if (what === 'stats') return record.stats(Number(a[0]) || 0);
   if (what === 'web') return record.web(Number(a[0]) || 0);
   if (what === 'home') return { ...record.home(), notes: record.notes() };
+  if (what === 'recordings') return { list: recorder.all(), folder: recorder.folder() };
   return what === 'suggest' ? data.suggest(a[0]) : what === 'history' ? data.history(a[0]) : null;
 });
 
@@ -573,7 +617,7 @@ async function start() {
       }).finally(() => { staying = false; });
       return;
     }
-    if (!stored) { e.preventDefault(); if (quitting) return; stored = true; win.hide(); Promise.all([james.stop(), Promise.race([staySignedIn?.(), new Promise((r) => setTimeout(r, 3000))])]).finally(() => win?.close()); return; }
+    if (!stored) { e.preventDefault(); if (quitting) return; stored = true; win.hide(); Promise.all([james.stop(), recorder.stop(), Promise.race([staySignedIn?.(), new Promise((r) => setTimeout(r, 3000))])]).finally(() => win?.close()); return; }
     data.set({ window: { ...win.getNormalBounds(), max: win.isMaximized() } });
     clearTimeout(keeping); saveTabs(); data.flush(); record.stop(tabs); quitting = true;
     // Tab pages are separate views: closed with the window, or they would stay running.
@@ -585,6 +629,7 @@ async function start() {
   overlay.start(win);
   looks.start({ tell: (what, v) => { tell(what, v); overlay.looks(v); }, changed: lookChanged });
   win.webContents.on('did-finish-load', () => { tell('looks', looks.state()); draw(); }); // the header loaded again (Ctrl+R in its developer tools)
+  recorder.setUp({ draw, toast: (text, kind, act) => overlay.toast(text, kind, act ? 7000 : 4000, act), show: (id) => does.recShow(id), scale: () => screen.getDisplayMatching(win.getBounds()).scaleFactor });
   record.start({ front: () => (panel || !front || front.blank || front.error ? null : front), here: () => Boolean(win?.isFocused()) });
   await extensions.setUp(session.fromPartition(PARTITION.main), {
     win: () => win, draw, front: () => (front?.who === 'main' ? front : null), openTab: (url, o) => openTab(url, o), bring: (wc) => { const t = tabs.find((x) => x.wc === wc); if (t) bringFront(t); }, closeTab: (wc) => { const t = tabs.find((x) => x.wc === wc); if (t) does.closeTab(t.id); },

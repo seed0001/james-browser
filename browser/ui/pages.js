@@ -259,21 +259,67 @@ async function saveAll(n, changes) {
 }
 const typed = (i) => i.value.trim() || undefined; // a key left empty stays as it was
 
-async function modelPage() {
-  const n = note(), [list, { values: v, installed }] = await Promise.all([jam('models'), jam('settings')]);
+// The places he can think that aren't this PC. Each has its own key and its own list of models.
+const AWAY = {
+  openrouter: { name: 'OpenRouter', KEY: 'OPENROUTER_API_KEY', MODEL: 'OPENROUTER_MODEL', hint: 'Paste the key (sk-or-...)', from: 'From openrouter.ai/keys. Kept on this PC and never shown again.', check: true,
+    about: (j) => `${j} can think with a model at OpenRouter instead. It runs on your own key, and what is said to him is sent there.` },
+  nvidia: { name: 'NVIDIA', KEY: 'NVIDIA_API_KEY', MODEL: 'NVIDIA_MODEL', hint: 'Paste the key (nvapi-...)', from: 'From build.nvidia.com, free with an NVIDIA account. Kept on this PC and never shown again.',
+    about: (j) => `${j} can think with one of the models NVIDIA runs for free. The key is free too; NVIDIA limits how many requests a minute it takes. What is said to him is sent there.` },
+};
+async function modelPage(said) {
+  const n = note(), [list, { values: v, saved, installed }] = await Promise.all([jam('models'), jam('settings')]);
   if (J.page !== 'model') return;
-  const use = (p) => tryTo(n, () => saveAll(n, { MODEL_PATH: p, ENGINE_CPU_LAYERS: '', ENGINE_GPU_LAYERS: '' }));
+  if (said) n.say(said);
+  const where = AWAY[v.MODEL_SOURCE] ? v.MODEL_SOURCE : '';
+  // Saved: the page is drawn again, so it shows what is in use now.
+  const saveAnd = (changes) => tryTo(n, async () => { modelPage(await saveAll(n, changes)); });
+  const use = (p) => saveAnd({ MODEL_SOURCE: '', MODEL_PATH: p, ENGINE_CPU_LAYERS: '', ENGINE_GPU_LAYERS: '' });
   const ctx = input(v.ENGINE_CONTEXT, { placeholder: '65536', inputMode: 'numeric' }), gpu = input(v.ENGINE_GPU_LAYERS, { placeholder: 'Automatic', inputMode: 'numeric' }), cpu = input(v.ENGINE_CPU_LAYERS, { placeholder: 'Automatic', inputMode: 'numeric' });
   const search = v.EMBED_MODEL_PATH, useSearch = (p) => tryTo(n, () => saveAll(n, { EMBED_MODEL_PATH: p }));
   const picked = el('div', { className: 'line' }, el('span', { textContent: search ? search.split(/[\\/]/).at(-1) : installed ? 'None. He searches his memory by words.' : 'bge-m3' }), btn('Choose', async () => { const p = await jam('chooseModel'); if (p) useSearch(p); }), search ? btn(installed ? 'Use none' : 'Use bge-m3', () => useSearch('')) : null);
+
+  const part = (id) => {
+    const A = AWAY[id], mine = where === id;
+    let chosen = v[A.MODEL], all = null;
+    const key = secret(saved[A.KEY], A.hint), find = input('', { placeholder: 'Search the models, or type one\'s exact name' }), found = el('div', { className: 'orlist' }), keyHow = el('div', { className: 'check' }), nowLine = el('div', { className: 'line' });
+    const price = (m) => (m.in == null ? '' : m.in === 0 && m.out === 0 ? ', free' : `, $${m.in.toFixed(2)} in and $${(m.out ?? 0).toFixed(2)} out for a million tokens`);
+    const drawNow = () => nowLine.replaceChildren(el('b', { textContent: chosen || 'None chosen yet' }), ...(mine && chosen && chosen === v[A.MODEL] ? [el('span', { className: 'pill good' }, el('i'), 'In use')] : []));
+    const drawList = () => {
+      if (!all) return;
+      const q = find.value.trim().toLowerCase(), hits = all.filter((m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+      found.replaceChildren(...hits.slice(0, 60).map((m) => el('div', { className: `row card${m.id === chosen ? ' now' : ''}` }, el('div', { className: 'main plain' }, el('b', { textContent: m.name }), el('small', { textContent: `${m.name === m.id ? '' : m.id}${m.context ? `, holds ${Math.round(m.context / 1000)}k tokens` : ''}${price(m)}`.replace(/^, /, '') })),
+        m.tools === false ? el('span', { className: 'pill bad', title: `${S.james} looks things up and remembers through tools. This model can't call them.` }, el('i'), 'No tools') : null,
+        m.id === chosen ? el('span', { className: 'pill good' }, el('i'), 'Chosen') : btn('Choose', () => { chosen = m.id; drawNow(); drawList(); }))),
+        ...(hits.length > 60 ? [el('p', { className: 'empty', textContent: `${hits.length - 60} more. Type more of the name.` })] : []),
+        ...(!hits.length && q ? [el('div', { className: 'line' }, el('span', { className: 'empty', textContent: 'Not in the list.' }), btn(`Use "${find.value.trim()}" anyway`, () => { chosen = find.value.trim(); drawNow(); }))] : []));
+    };
+    const load = () => { found.replaceChildren(el('p', { className: 'empty', textContent: `Getting the list from ${A.name}` })); jam('awayModels', id).then((l) => { all = l; drawList(); }, (err) => found.replaceChildren(el('div', { className: 'line' }, el('span', { className: 'note bad', textContent: `The list didn't come (${err.message}). The model's exact name can be typed above.` }), btn('Try again', load)))); };
+    find.oninput = () => { if (all) drawList(); else if (find.value.trim()) { chosen = find.value.trim(); drawNow(); } };
+    const checkKey = async () => { keyHow.replaceChildren(el('span', { className: 'empty', textContent: `Checking with ${A.name}` })); const d = await jam('awayKey', id, typed(key)); keyHow.replaceChildren(el('span', { className: `pill ${d.ok ? 'good' : 'bad'}` }, el('i'), d.ok ? `The key works${d.left != null ? `: $${Number(d.left).toFixed(2)} left on it` : ''}` : d.why)); };
+    const useIt = () => tryTo(n, async () => {
+      if (!saved[A.KEY] && !typed(key)) throw new Error(`paste an ${A.name} key first`);
+      if (!chosen) throw new Error('choose a model first');
+      modelPage(await saveAll(n, { MODEL_SOURCE: id, [A.MODEL]: chosen, [A.KEY]: typed(key) }));
+    });
+    drawNow(); load();
+    return [el('h2', { textContent: A.name }), el('p', { textContent: A.about(S.james) }),
+      field('Key', A.from, el('div', { className: 'line' }, key, A.check ? btn('Check it', () => checkKey().catch(() => {})) : null)), ...(A.check ? [keyHow] : []),
+      field('Model', 'The one he uses once you press the button below.', nowLine),
+      el('div', { className: 'line' }, find), found,
+      el('div', { className: 'line end' }, btn(mine ? 'Save and restart him' : `Use ${A.name}`, useIt, 'go'))];
+  };
+
   body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Model', n),
-    ...(list.some((m) => m.now) ? [] : [el('p', { textContent: `Choose the model ${S.james} thinks with. Any chat model in a .gguf file works, as long as this PC can hold it. Ones in your Downloads folder show up here by themselves.` })]),
+    el('div', { className: 'line' }, el('span', { className: 'pill good' }, el('i'), where ? `${S.james} thinks at ${AWAY[where].name}` : `${S.james} thinks on this PC`)),
+    el('h2', { textContent: 'On this PC' }),
+    ...(list.length ? [] : [el('p', { textContent: `Any chat model in a .gguf file works, as long as this PC can hold it. Ones in your Downloads folder show up here by themselves.` })]),
     ...list.map((m) => el('div', { className: `row card${m.now ? ' now' : ''}` }, el('div', { className: 'main plain' }, el('b', { textContent: m.name }), el('small', { textContent: `${size(m.size)}${m.tuned ? ', tuned for this PC' : ''}` })), m.now ? el('span', { className: 'pill good' }, el('i'), 'In use') : btn('Use this one', () => use(m.path)))),
     el('div', { className: 'line' }, btn(list.length ? 'Choose another file' : 'Choose a file', async () => { const p = await jam('chooseModel'); if (p) use(p); })),
-    el('h2', { textContent: 'How it runs' }),
+    ...part('openrouter'), ...part('nvidia'),
+    el('h2', { textContent: 'How the one on this PC runs' }),
     field('Context', 'How many tokens it can hold at once, his conversation and background memory work together.', ctx),
     field('Layers on the graphics card', 'Empty lets him work it out.', gpu), field('Expert layers kept in RAM', 'For mixture-of-experts models too big for the card. Empty lets him work it out.', cpu),
-    field('Memory search model', 'An embedding model (.gguf) lets him find things in his memory by what they mean.', picked),
+    field('Memory search model', 'An embedding model (.gguf) lets him find things in his memory by what they mean. It always runs on this PC.', picked),
     el('div', { className: 'line end' }, btn('Save and restart him', () => tryTo(n, () => saveAll(n, { ENGINE_CONTEXT: ctx.value, ENGINE_GPU_LAYERS: gpu.value, ENGINE_CPU_LAYERS: cpu.value })), 'go'))));
 }
 
@@ -353,4 +399,4 @@ async function talkPage() {
 }
 
 // Before he has ever been set up, the app opens on what he needs first: a model, then Discord.
-Promise.all([jam('settings'), jam('models')]).then(([{ saved }, list]) => { const need = !list.some((m) => m.now) ? 'model' : !saved.DISCORD_TOKEN ? 'discord' : ''; if (need) { J.page = need; if (S?.panel === 'james') jamesPage($('under')); } }).catch(() => {});
+Promise.all([jam('settings'), jam('models')]).then(([{ saved, values }, list]) => { const A = AWAY[values.MODEL_SOURCE], need = (A ? !(saved[A.KEY] && values[A.MODEL]) : !list.some((m) => m.now)) ? 'model' : !saved.DISCORD_TOKEN ? 'discord' : ''; if (need) { J.page = need; if (S?.panel === 'james') jamesPage($('under')); } }).catch(() => {});

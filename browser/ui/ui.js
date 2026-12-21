@@ -7,6 +7,9 @@ const ICONS = {
   home: 'M3 7.5 8 3l5 4.5V13H9.5V9.5h-3V13H3z', plus: 'M8 3.5v9M3.5 8h9', key: 'M9.5 9.5a3.5 3.5 0 1 0-3-3l-4 4v3h3V12H7v-1.5h1.5z', star: 'm8 2.2 1.8 3.7 4 .6-2.9 2.8.7 4L8 11.4l-3.6 1.9.7-4-2.9-2.8 4-.6z',
   down: 'M8 2.5v7m-3-3 3 3 3-3M3 13h10', menu: 'M8 3.5v.01M8 8v.01M8 12.5v.01', up: 'm4 10 4-4 4 4', dn: 'm4 6 4 4 4-4',
   sound: 'M3 6.5v3h2l3 2.5V4L5 6.5zM10.5 6a3 3 0 0 1 0 4', mute: 'M3 6.5v3h2l3 2.5V4L5 6.5zM11 6.5l3 3m0-3-3 3',
+  lock: 'M4.5 7.5h7v5.5h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2', open: 'M4.5 7.5h7v5.5h-7zM6 7.5V5.5a2 2 0 0 1 3.9-.6', page: 'M4.5 2.5h5l2.5 2.5v8.5h-7.5zM9.5 2.5V5H12',
+  shield: 'M8 2.5 12.5 4v3.5c0 3-2 5-4.5 6-2.5-1-4.5-3-4.5-6V4z', clock: 'M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3zm0 2.2V8l2 1.3', search: 'M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm3 7 3 3', globe: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM2.5 8h11M8 2.5c-2 2-2 9 0 11m0-11c2 2 2 9 0 11',
+  look: 'M8 2.5a5.5 5.5 0 1 0 0 11c1 0 1.3-.8.9-1.6-.4-.8 0-1.6 1-1.6h1.3a2.3 2.3 0 0 0 2.3-2.3c0-3-2.5-5.5-5.5-5.5zM5 7.5h.01M6.5 5h.01M9.5 5h.01',
 };
 const SVG = 'http://www.w3.org/2000/svg';
 const icon = (name) => { const s = document.createElementNS(SVG, 'svg'); s.setAttribute('viewBox', '0 0 16 16'); const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', ICONS[name]); if (name === 'menu') p.setAttribute('stroke-width', '2.6'); s.append(p); return s; };
@@ -17,7 +20,10 @@ let S = null, typing = false, picks = [], picked = -1, showing = '';
 const front = () => S?.tabs.find((t) => t.id === S.front);
 const hostOf = (u) => { try { return new URL(u).host || u; } catch { return u; } };
 const size = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
-new ResizeObserver(() => window.browser.header($('header').getBoundingClientRect().height)).observe($('header'));
+// Where pages go: under the header, and right of the tabs when they're down the side.
+const sendPlace = () => { const h = $('header').getBoundingClientRect().height, side = document.documentElement.dataset.vertical === 'on' ? $('vtabs').getBoundingClientRect().width : 0; document.documentElement.style.setProperty('--hdr', `${h}px`); window.browser.header(h, side); };
+new ResizeObserver(sendPlace).observe($('header')); new ResizeObserver(sendPlace).observe($('vtabs'));
+window.theme?.on(() => { sendPlace(); if (S) { last.tabs = ''; last.site = ''; draw(); } });
 
 window.browser.on((what, value) => {
   if (what === 'state') { const was = S?.front; S = value; if (S.front !== was) { typing = false; hideSuggestions(); } draw(); }
@@ -31,20 +37,40 @@ function tabFace(t) {
   return el('img', { src: t.icon, alt: '', onerror() { this.replaceWith(el('span', { className: 'dot' })); } });
 }
 const inJames = () => S.panel === 'james';
+const seenTabs = new Set();
 function tabOf(t) {
   const quiet = (e) => e.stopPropagation();
   const x = el('button', { className: 'x', title: 'Close (Ctrl+W)', onmousedown: quiet, onclick: () => go('closeTab', t.id) }, icon('x'));
-  const snd = t.sound || t.muted ? el('button', { className: 'snd', title: t.muted ? 'Unmute' : 'Mute', onmousedown: quiet, onclick: () => go('mute', t.id) }, icon(t.muted ? 'mute' : 'sound')) : null;
+  const playing = t.sound && !t.muted && document.documentElement.dataset.tabsound !== 'icon';
+  const snd = t.sound || t.muted ? el('button', { className: 'snd', title: t.muted ? 'Unmute' : 'Mute', onmousedown: quiet, onclick: () => go('mute', t.id) }, playing ? el('span', { className: 'bars' }, el('i'), el('i'), el('i')) : icon(t.muted ? 'mute' : 'sound')) : null;
   const his = t.working ? el('span', { className: 'his', textContent: S.james, title: t.guest ? `${S.james} is using this one for someone else in the call. None of your sign-ins are in it.` : `${S.james} is using this tab` }) : null;
-  const tab = el('div', { className: `tab${t.id === S.front && !inJames() ? ' front' : ''}`, title: t.title, draggable: true }, tabFace(t), el('span', { className: 'name', textContent: t.title }), his, snd, x);
+  const fresh = seenTabs.size && !seenTabs.has(t.id); seenTabs.add(t.id);
+  const tab = el('div', { className: `tab${t.id === S.front && !inJames() ? ' front' : ''}${t.loading ? ' busy' : ''}${t.working ? ' his-tab' : ''}${t.acting ? ' acting' : ''}${fresh ? ' new' : ''}`, draggable: true }, tabFace(t), el('span', { className: 'name', textContent: t.title }), his, snd, x, t.loading ? el('span', { className: 'bar' }) : null);
+  if (t.tint) tab.style.setProperty('--tint', t.tint);
+  tab.onmouseenter = () => peek(t, tab); tab.onmouseleave = unpeek;
   tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', t.id === S.front);
   tab.onclick = (e) => { if (!e.target.closest('button')) go('front', t.id); };
   tab.onauxclick = (e) => { if (e.button === 1) go('closeTab', t.id); };
-  tab.ondragstart = (e) => e.dataTransfer.setData('text/tab', t.id);
+  tab.ondragstart = (e) => { unpeek(); e.dataTransfer.setData('text/tab', t.id); tab.classList.add('dragging'); };
+  tab.ondragend = () => tab.classList.remove('dragging');
   tab.ondragover = (e) => e.preventDefault();
   tab.ondrop = (e) => { const id = Number(e.dataTransfer.getData('text/tab')); if (id && id !== t.id) go('move', id, S.tabs.findIndex((y) => y.id === t.id)); };
   return tab;
 }
+
+// A picture of the page when the pointer rests on a tab (Look: "A picture of the page on hover").
+let peekTimer = 0;
+function peek(t, tab) {
+  clearTimeout(peekTimer);
+  if (window.theme.current()?.tabPreviews === false || t.blank) return;
+  peekTimer = setTimeout(() => {
+    if (!tab.isConnected || !tab.matches(':hover')) return;
+    const r = tab.getBoundingClientRect(), vertical = document.documentElement.dataset.vertical === 'on';
+    // drawn by the browser above the web pages (overlay.js), which would cover anything drawn here
+    go('peek', t.id, vertical ? r.right + 8 : r.left, vertical ? r.top : r.bottom + 6);
+  }, 600);
+}
+function unpeek() { clearTimeout(peekTimer); go('unpeek'); }
 
 // Only redrawn when something in it changed, so a click or a drag on a tab isn't lost to a redraw halfway.
 const last = {};
@@ -54,28 +80,88 @@ function draw() {
   const f = front(), his = inJames();
   $('jamestab').textContent = S.james; $('jamestab').className = his ? 'front' : '';
   drawChip();
-  if (changed('tabs', [S.tabs, S.front, his])) $('tabs').replaceChildren(...S.tabs.map(tabOf));
+  const vertical = document.documentElement.dataset.vertical === 'on';
+  if (changed('tabs', [S.tabs, S.front, his, vertical, document.documentElement.dataset.tabsound])) {
+    $(vertical ? 'tabs' : 'vtabs').replaceChildren();
+    const list = S.tabs.map(tabOf);
+    if (vertical) $('vtabs').replaceChildren(el('button', { className: 'btn newv', onclick: () => go('newTab') }, icon('plus'), 'New tab'), ...list); else $('tabs').replaceChildren(...list);
+  }
+  window.theme?.site(!his && f && !f.blank ? hostOf(f.url) : '', f?.tint ?? '');
+  const audible = S.tabs.some((t) => t.sound && !t.muted); window.backdrop?.sound(audible);
+  for (const t of S.tabs) { if (wasLoading.get(t.id) && !t.loading) window.backdrop?.loaded(); wasLoading.set(t.id, t.loading); }
+  progress(f, his);
+  drawSite(f, his);
+  workFrame(f, his);
   $('back').disabled = his || !S.back; $('forward').disabled = his || !S.forward; $('reload').disabled = his;
   if (changed('reload', f?.loading)) { $('reload').replaceChildren(icon(f?.loading ? 'x' : 'reload')); $('reload').title = f?.loading ? 'Stop' : 'Reload (Ctrl+R)'; }
-  if (!typing) $('address').value = his ? '' : f?.url ?? '';
+  if (!typing) { $('address').value = his ? '' : f?.url ?? ''; shortAddress(); }
   $('lock').textContent = !his && /^http:/.test(f?.url ?? '') && !/^http:\/\/(localhost|127\.|\[::1)/.test(f.url) ? 'Not secure' : '';
   $('zoom').hidden = S.zoom === 100; $('zoom').textContent = `${S.zoom}%`;
   $('star').className = `icon${S.marked ? ' on' : ''}`; $('star').disabled = his || !f || f.blank || f.guest;
   $('downloads').className = `icon${S.downloads.some((d) => d.state === 'coming in') ? ' busy' : ''}`;
   $('marks').hidden = !S.settings.bookmarksBar || !S.bookmarks.length;
-  if (changed('marks', S.bookmarks)) $('marks').replaceChildren(...S.bookmarks.map((b) => el('button', { textContent: b.title, title: b.url, onclick: (e) => (e.ctrlKey ? go('openBeside', b.url) : go('go', b.url)), onauxclick: (e) => { if (e.button === 1) go('openBeside', b.url); } })));
-  $('find').hidden = !S.finding; $('found').textContent = S.found ? `${S.found.at} of ${S.found.of}` : '';
+  if (changed('marks', S.bookmarks)) $('marks').replaceChildren(...S.bookmarks.map((b) => el('button', { title: b.url, onclick: (e) => (e.ctrlKey ? go('openBeside', b.url) : go('go', b.url)), onauxclick: (e) => { if (e.button === 1) go('openBeside', b.url); } }, el('img', { src: iconFor(b.url), alt: '', onerror() { this.remove(); } }), b.title)));
+  $('find').hidden = !S.finding; $('found').textContent = S.found ? `${S.found.at} of ${S.found.of}` : ''; $('find').classList.toggle('none', Boolean(S.found && !S.found.of && $('findtext').value));
+  drawExtButtons();
   $('key').hidden = his || !S.key.form && !S.key.saved;
   const ready = S.update?.state === 'ready' && !S.update.later ? S.update.next : '';
   if (changed('asks', [S.asks, S.offers, ready])) $('asks').replaceChildren(...(ready ? [el('div', { className: 'ask' }, el('span', { textContent: `Version ${ready} is ready. Updating closes ${S.james} and opens it again in under a minute.` }), el('button', { className: 'btn go', textContent: 'Update now', onclick: () => go('updateNow') }), el('button', { className: 'btn', textContent: 'When I close it', onclick: () => go('updateLater') }))] : []), ...S.offers.map((o) => el('div', { className: 'ask' }, el('span', { textContent: `${o.update ? 'Update the saved password' : 'Save the sign-in'}${o.user ? ` for ${o.user}` : ''} on ${o.site.replace(/^https?:\/\//, '')}?` }), el('button', { className: 'btn go', textContent: o.update ? 'Update' : 'Save', onclick: () => go('offer', o.id, 'save') }), el('button', { className: 'btn', textContent: 'Not now', onclick: () => go('offer', o.id, 'no') }), el('button', { className: 'btn', textContent: 'Never for this site', onclick: () => go('offer', o.id, 'never') }))), ...S.asks.map((a) => el('div', { className: 'ask' }, el('span', { textContent: `${a.host} wants to use: ${a.what}` }), el('button', { className: 'btn go', textContent: 'Allow', onclick: () => go('answer', a.id, true) }), el('button', { className: 'btn', textContent: 'Block', onclick: () => go('answer', a.id, false) }))));
   under();
 }
 
+// A site's icon: the icon address the browser last saw on that site (main.js keeps one per site).
+const iconFor = (url) => S.icons?.[hostOf(url)] ?? '';
+const wasLoading = new Map();
+
+// The page loading: fast to 30%, easing toward 85%, then done (Look: "Page loading": a line, a fill, the edge light).
+let load = { id: null, at: 0, timer: 0 };
+function progress(f, his) {
+  const busy = !his && f?.loading, line = $('progress'), fill = document.querySelector('#where .fill'), root = document.documentElement;
+  const show = (v, on) => { line.style.width = fill.style.width = `${v}%`; line.style.opacity = fill.style.opacity = on ? '1' : '0'; root.style.setProperty('--load', `${v}%`); };
+  line.classList.toggle('james', Boolean(f?.working && window.theme.current()?.progressJames));
+  if (busy && load.id !== f.id) { clearInterval(load.timer); load = { id: f.id, at: 8, timer: setInterval(() => { load.at += load.at < 30 ? 6 : (85 - load.at) * 0.06; show(load.at, true); }, 120) }; show(8, true); }
+  if (!busy && load.id !== null) { clearInterval(load.timer); load.id = null; show(100, true); setTimeout(() => { if (load.id === null) show(0, false); }, 320); }
+}
+// The button before the address: padlock, not secure, the browser's own page; it opens the site's card.
+function drawSite(f, his) {
+  const b = $('site'), url = his || !f || f.blank ? '' : f.url;
+  if (!url) { b.hidden = true; return; }
+  const local = /^https?:\/\/(localhost|127\.|\[::1)/.test(url), https = /^https:/.test(url), file = /^(file|view-source|chrome|devtools):/.test(url);
+  const kind = file ? 'page' : https || local ? 'good' : 'bad';
+  if (!changed('site', [kind, url, S.key.saved])) return;
+  b.hidden = false; b.className = kind;
+  b.title = kind === 'good' ? `${hostOf(url)}: the connection is secure. Click for this site's look, permissions and data.` : kind === 'bad' ? 'Not secure: what you send to this site can be read on the way.' : 'A page on this PC';
+  b.replaceChildren(icon(kind === 'good' ? 'lock' : kind === 'bad' ? 'open' : 'page'), el('span', { className: 'word', textContent: kind === 'good' ? 'Secure' : kind === 'bad' ? 'Not secure' : '' }));
+  $('lock').textContent = '';
+  const where = $('where'); where.classList.toggle('edge-good', kind === 'good' && document.documentElement.dataset.security === 'edge'); where.classList.toggle('edge-bad', kind === 'bad' && document.documentElement.dataset.security === 'edge');
+}
+// Shown short when not typing: no https://, the site's own name stands out, the rest quieter.
+function shortAddress() {
+  const v = $('addrview'), a = $('address'), full = document.documentElement.dataset.full === 'on';
+  let u = null; try { u = new URL(a.value); } catch { /* typed words */ }
+  if (!u || full || !/^https?:$/.test(u.protocol) || document.activeElement === a) { v.replaceChildren(); a.classList.remove('shown-short'); return; }
+  const rest = `${u.pathname === '/' ? '' : u.pathname}${u.search}${u.hash}`;
+  v.replaceChildren(el('b', { textContent: u.host.replace(/^www\./, '') }), rest);
+  a.classList.add('shown-short');
+  v.style.setProperty('--al', `${a.offsetLeft}px`); v.style.left = `${a.offsetLeft}px`;
+}
+// A frame round the page while James works in it, a flash when he gives it back (Look: James).
+let workedOn = null;
+function workFrame(f, his) {
+  const w = $('workframe'), s = window.theme.current() ?? {}, on = !his && f && f.working && !f.blank && !f.error && !S.panel && s.workFrame !== 'off';
+  const r = { top: $('header').getBoundingClientRect().bottom, left: document.documentElement.dataset.vertical === 'on' ? $('vtabs').getBoundingClientRect().right : 0 };
+  w.style.top = `${r.top}px`; w.style.left = `${r.left}px`; w.style.right = '0'; w.style.bottom = '0';
+  if (on) { w.className = `on${s.workFrame === 'edge' ? ' edge' : ''}`; workedOn = f.id; }
+  else if (workedOn !== null && f?.id === workedOn && s.handBack && !his) { workedOn = null; w.className = ''; void w.offsetWidth; w.className = 'flash'; }
+  else if (!w.classList.contains('flash')) w.className = '';
+  window.browser.frame?.(on ? 3 : 0);
+}
+
 // ---- Address bar ----
 function hideSuggestions() { $('suggestions').hidden = true; picks = []; picked = -1; }
 const address = $('address');
-address.onfocus = () => setTimeout(() => address.select());
-address.onblur = () => setTimeout(() => { if (document.activeElement !== address) { typing = false; hideSuggestions(); address.value = inJames() ? '' : front()?.url ?? ''; } }, 150);
+address.onfocus = () => { shortAddress(); setTimeout(() => address.select()); };
+address.onblur = () => setTimeout(() => { if (document.activeElement !== address) { typing = false; hideSuggestions(); address.value = inJames() ? '' : front()?.url ?? ''; shortAddress(); } }, 150);
 address.oninput = async () => {
   typing = true;
   const t = address.value, got = await window.browser.ask('suggest', t);
@@ -84,7 +170,10 @@ address.oninput = async () => {
 };
 function drawPicks() {
   $('suggestions').hidden = !picks.length;
-  $('suggestions').replaceChildren(...picks.map((p, i) => el('div', { className: `sug${i === picked ? ' on' : ''}`, onmousedown: (e) => { e.preventDefault(); leave(p.url); } }, el('b', { textContent: p.title }), el('span', { textContent: p.url }))));
+  const words = address.value.toLowerCase().split(/\s+/).filter(Boolean);
+  // the title with the typed words in bold, as plain text pieces (never markup)
+  const marked = (text) => { const out = []; let rest = String(text ?? ''); while (rest) { const lo = rest.toLowerCase(); let at = -1, len = 0; for (const w of words) { const i = lo.indexOf(w); if (i >= 0 && (at < 0 || i < at)) { at = i; len = w.length; } } if (at < 0) { out.push(rest); break; } if (at) out.push(rest.slice(0, at)); out.push(el('mark', { textContent: rest.slice(at, at + len) })); rest = rest.slice(at + len); } return out; };
+  $('suggestions').replaceChildren(...picks.map((p, i) => el('div', { className: `sug${i === picked ? ' on' : ''}`, onmousedown: (e) => { e.preventDefault(); leave(p.url); } }, el('span', { className: 'k' }, icon(p.kind === 'bookmark' ? 'star' : 'clock')), el('b', {}, ...marked(p.title)), el('span', { textContent: p.url }))));
 }
 function leave(to) { typing = false; hideSuggestions(); address.blur(); go('go', to); }
 address.onkeydown = (e) => {
@@ -110,7 +199,8 @@ $('star').onclick = () => go('bookmark');
 $('key').onclick = () => go('keyMenu');
 $('zoom').onclick = () => go('zoom', 1);
 $('downloads').onclick = () => go('panel', 'downloads');
-$('menu').onclick = () => window.browser.menu();
+$('site').onclick = () => go('siteCard');
+$('menu').onclick = () => { const r = $('menu').getBoundingClientRect(); window.browser.menu(Math.round(r.right - 240), Math.round(r.bottom + 4)); };
 $('findtext').oninput = () => go('find', $('findtext').value, false, false);
 $('findtext').onkeydown = (e) => { if (e.key === 'Enter') go('find', $('findtext').value, e.shiftKey, true); if (e.key === 'Escape') go('findEnd'); };
 $('findnext').onclick = () => go('find', $('findtext').value, false, true);
@@ -121,6 +211,8 @@ $('findclose').onclick = () => go('findEnd');
 function under() {
   const f = front(), box = $('under');
   box.className = inJames() ? 'own' : '';
+  box.dataset.kind = inJames() ? 'james' : S.panel ? 'panel' : f?.error ? 'error' : f?.blank ? 'newtab' : '';
+  box.dataset.panel = inJames() ? '' : S.panel || '';
   const want = (inJames() ? `james ${S.run.state} ${S.james}` : S.panel) || (f?.error ? `error ${f.id} ${f.error.url} ${f.error.why}` : f?.blank ? `start ${f.id}` : '');
   if (!want) { if (showing) box.replaceChildren(); showing = ''; return; }
   const fresh = want !== showing; showing = want;
@@ -130,23 +222,34 @@ function under() {
   else if (S.panel === 'settings') { if (changed('settings', [S.settings, S.update]) || fresh) settingsPage(box); }
   else if (S.panel === 'bookmarks') { if (changed('bookmarksPage', S.bookmarks) || fresh) bookmarksPage(box); }
   else if (S.panel === 'downloads') { if (changed('downloadsPage', S.downloads) || fresh) downloadsPage(box); }
+  else if (S.panel === 'look') { if (fresh) lookPage(box); }
+  else if (S.panel === 'web') { if (fresh) webPage(box); }
+  else if (S.panel === 'analytics') { if (fresh) analyticsPage(box); }
+  else if (S.panel === 'extensions') { if (fresh) extensionsPage(box); }
   else if (f.error) { if (fresh) errorPage(box, f.error); }
-  else if (changed('start', S.bookmarks) || fresh) startPage(box);
+  else if (changed('start', [S.bookmarks, S.downloads.length]) || fresh) newTabPage(box);
 }
 const done = () => el('button', { className: 'btn', textContent: 'Done', onclick: () => go('panel', S.panel) });
 const sheet = (title, ...kids) => el('div', { className: 'sheet' }, el('h1', {}, title, el('span', { className: 'grow' }), ...(kids.head ?? []), done()), ...kids);
 const nothing = (text) => el('p', { className: 'empty', textContent: text });
 
+// A page that didn't load: a drawing of what went wrong in the theme's lines, the cause in words, and what to try.
+// With no internet it tries again by itself every few seconds and loads the page when the connection is back.
+let offlineTimer = 0;
 function errorPage(box, e) {
-  box.replaceChildren(el('div', { className: 'start' }, el('h1', { textContent: 'This page didn\'t load' }), el('p', { textContent: e.url }), nothing(e.why), el('button', { className: 'btn go', textContent: 'Try again', onclick: () => go('reload') })));
+  clearInterval(offlineTimer);
+  const why = String(e.why ?? ''), offline = /INTERNET_DISCONNECTED|NETWORK_CHANGED|ADDRESS_UNREACHABLE/i.test(why) || !navigator.onLine;
+  const kind = offline ? 'cable' : /NAME_NOT_RESOLVED|CONNECTION_REFUSED|UNREACHABLE/i.test(why) ? 'link' : /TIMED_OUT|TIMEOUT/i.test(why) ? 'clock' : /CERT|SSL/i.test(why) ? 'lock' : 'link';
+  const title = { cable: 'You\'re not connected to the internet', link: 'This site can\'t be reached', clock: 'The site took too long to answer', lock: 'This site\'s security can\'t be trusted' }[kind];
+  const tip = { cable: 'It tries again by itself and opens the page as soon as you\'re back online.', link: 'Check the address for typing mistakes, or try again in a moment.', clock: 'The site may be busy. Try again in a moment.', lock: 'Someone could be pretending to be this site. Going on isn\'t offered: your sign-ins and what you type could be read.' }[kind];
+  const art = { cable: 'M10 34h14m0-6v12m0-6h8m8-10v20M40 34h14M24 22l6 6m4 4 6 6', link: 'M22 38l-4 4a6 6 0 0 1-8-8l8-8a6 6 0 0 1 8 0M42 26l4-4a6 6 0 0 0-8-8l-8 8a6 6 0 0 0 0 8M26 30l2-2m8 8 2-2', clock: 'M32 14a18 18 0 1 0 0 36 18 18 0 0 0 0-36zm0 8v10l7 5', lock: 'M20 30h24v20H20zM25 30v-6a7 7 0 0 1 14 0v6M32 38v5' }[kind];
+  const svg = document.createElementNS(SVG, 'svg'); svg.setAttribute('viewBox', '0 0 64 64'); svg.setAttribute('class', `err-art ${kind}`); const pth = document.createElementNS(SVG, 'path'); pth.setAttribute('d', art); svg.append(pth);
+  const details = el('details', { className: 'err-more' }, el('summary', { textContent: 'Details' }), el('code', { textContent: `${why}\n${e.url}` }));
+  box.replaceChildren(el('div', { className: `start err ${kind}` }, svg, el('h1', { textContent: title }), el('p', { className: 'err-url', textContent: hostOf(e.url) }), el('p', { className: 'empty', textContent: tip }),
+    el('div', { className: 'line' }, el('button', { className: 'btn go', textContent: 'Try again', onclick: () => go('reload') })), details));
+  if (offline) offlineTimer = setInterval(() => { if (navigator.onLine && front()?.error) { clearInterval(offlineTimer); go('reload'); go('toast', 'Back online', 'good'); } }, 4000);
 }
-function startPage(box) {
-  const input = el('input', { id: 'start', className: 'text', placeholder: 'Search or type an address', spellcheck: false });
-  input.onkeydown = (e) => { if (e.key === 'Enter') go('go', input.value); };
-  const tiles = S.bookmarks.map((b) => el('button', { onclick: () => go('go', b.url), title: b.url }, b.title, el('small', { textContent: hostOf(b.url) })));
-  box.replaceChildren(el('div', { className: 'start' }, input, tiles.length ? el('h2', { textContent: 'Bookmarks' }) : null, el('div', { className: 'tiles' }, ...tiles)));
-  if (document.hasFocus()) input.focus();
-}
+function startPage(box) { newTabPage(box); }
 function historyPage(box) {
   const list = el('div'), find = el('input', { className: 'text', placeholder: 'Search history' });
   box.replaceChildren(el('div', { className: 'sheet' }, el('h1', {}, 'History', el('span', { className: 'grow' }), find, done()), list));
@@ -156,7 +259,7 @@ function historyPage(box) {
     const rows = []; let day = '';
     for (const v of got) {
       const at = new Date(v.at), d = at.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-      if (d !== day) rows.push(el('h2', { textContent: day = d }));
+      if (d !== day) rows.push(el('h2', { className: 'day', textContent: day = d }));
       const row = el('div', { className: 'row' },
         el('time', { textContent: at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }),
         el('div', { className: 'main', onclick: () => go('go', v.url) }, el('b', { textContent: v.title }), el('small', { textContent: v.url })),

@@ -45,9 +45,11 @@ app.whenReady().then(async () => {
       const tab = main.openTab(`${at}/locked`); let w = await until(box); check('a locked site brings up the password box', w && await until(async () => /The shed/.test(await text(w.webContents))));
       if (w) { await shot(w.webContents, 'login'); await js(w.webContents, `u.value='me';p.value='let me in';f.requestSubmit()`).catch(() => {}); check('and the right password opens it', await until(async () => /You are in/.test(await text(tab.wc)))); check('the box is gone', await until(() => !box())); }
       const two = main.openTab(`${at}/`); await until(async () => /A page/.test(await text(two.wc)));
-      let menu = []; const popup = Menu.prototype.popup; let pick = /./; Menu.prototype.popup = function (o) { menu = this.items.map((i) => i.label); this.items.find((i) => i.enabled && pick.test(i.label))?.click(); o?.callback?.(); };
+      // The list of what to share is the browser's own menu (overlay.js): picked there, like a person does.
+      let menu = []; const over = () => main.win.contentView.children.find((v) => /overlay\.html$/.test(v.webContents?.getURL() ?? '')).webContents;
+      const js2 = async (pick) => { const r = js(two.wc, share); await until(async () => { menu = await js(over(), `[...document.querySelectorAll('.menu .item')].map((b) => b.querySelector('.lbl').textContent)`); return menu.length > 1; }); await js(over(), `[...document.querySelectorAll('.menu .item')].find((b) => ${pick}.test(b.querySelector('.lbl').textContent))?.click()`); return r; };
       const share = `navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>{const n=s.getVideoTracks().length;s.getTracks().forEach(t=>t.stop());return 'shared '+n},e=>'no: '+e.name)`;
-      let r = await js(two.wc, share); check('a page can share the screen that was picked', r === 'shared 1', `${r} ${menu}`); pick = /^Don't share$/; r = await js(two.wc, share); check('"Don\'t share" shares nothing', /^no/.test(r), r); Menu.prototype.popup = popup;
+      let r = await js2('/./'); check('a page can share the screen that was picked', r === 'shared 1', `${r} ${menu}`); r = await js2('/^Don.t share$/'); check('"Don\'t share" shares nothing', /^no/.test(r), r);
       const file = path.join(process.env.ATLAS_DATA, 'saved.html'); dialog.showSaveDialog = async () => ({ filePath: file }); await main.does.savePage(two.id); check('a page is saved', existsSync(file));
       main.does.source(two.id); check('its source opens', await until(() => main.tabs.some((t) => /^view-source:/.test(t.wc.getURL()))));
       const ua = await js(two.wc, 'navigator.userAgent'); check('it says truthfully what it is', / James\/[\d.]+$/.test(ua) && !/Electron/.test(ua), ua);

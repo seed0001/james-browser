@@ -1,9 +1,9 @@
 // James's own pages: live, memory, persona, model, Discord, voice. What they show comes from him (or, for settings, from
 // browser/james.js, so they work while he's off). Everything he or anyone said goes in as plain text, never as markup.
-const J = { page: 'live', mem: 'facts', status: null, after: 0, feed: [], echo: '', said: '' };
+const J = { page: 'home', mem: 'facts', status: null, after: 0, feed: [], echo: '', said: '' };
 const jam = async (what, ...a) => { const r = await window.browser.james(what, ...a); if (r.error) throw new Error(r.error); return r.value; };
 const api = (method, where, body) => jam('call', method, where, body);
-const PAGES = { live: 'Live', memory: 'Memory', persona: 'Persona', model: 'Model', discord: 'Discord', voice: 'Voice and hearing', conversation: 'Conversation' };
+const PAGES = { home: 'Home', live: 'Live', memory: 'Memory', persona: 'Persona', model: 'Model', discord: 'Discord', voice: 'Voice and hearing', conversation: 'Conversation' };
 const RUN = { off: 'Off', starting: 'Starting', on: 'On', stopping: 'Stopping', elsewhere: 'In the old window', failed: 'Stopped', nomodel: 'No model chosen' };
 const clock = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const secs = (ms) => (ms == null ? '–' : `${(ms / 1000).toFixed(1)} s`);
@@ -27,8 +27,9 @@ function howIsHe() {
 function drawChip() {
   if (!S) return;
   const h = howIsHe(), c = $('jameschip');
-  c.className = `chip ${h.look}`; c.replaceChildren(el('i'), `${S.james}: ${h.word}`); c.title = `${S.james}'s pages`;
-  const side = document.querySelector('.side .how'); if (side) { side.className = `how ${h.look}`; side.replaceChildren(el('i'), h.word); }
+  const doing = J.status?.talking ? ' speaking' : J.status?.thinking ? ' thinking' : '';
+  c.className = `chip ${h.look}${doing}`; c.replaceChildren(el('i'), `${S.james}: ${h.word}`); c.title = `${S.james}'s pages`;
+  const side = document.querySelector('.side .how'); if (side) { side.className = `how ${h.look}${doing}`; side.replaceChildren(el('i'), h.word); }
 }
 
 // ---- The frame: his menu on the left, the page on the right ----
@@ -41,7 +42,7 @@ function jamesPage(box) {
       ...Object.entries(PAGES).map(([k, t]) => el('button', { className: k === J.page ? 'on' : '', textContent: t, onclick: () => openPage(k) })),
       el('div', { className: 'power' }, r === 'on' ? btn('Restart', () => jam('restart')) : null, r === 'on' || r === 'starting' ? btn('Turn off', () => jam('stop')) : null, r === 'off' || r === 'failed' ? btn(`Start ${S.james}`, () => jam('start'), 'go') : null)), body));
   drawChip();
-  ({ live: livePage, memory: memoryPage, persona: personaPage, model: modelPage, discord: discordPage, voice: voicePage, conversation: talkPage })[J.page]();
+  ({ home: homePage, live: livePage, memory: memoryPage, persona: personaPage, model: modelPage, discord: discordPage, voice: voicePage, conversation: talkPage })[J.page]();
 }
 function openPage(k) { J.page = k; jamesPage($('under')); }
 const heading = (title, ...kids) => el('h1', {}, title, el('span', { className: 'grow' }), ...kids);
@@ -96,8 +97,9 @@ async function poll() {
   try {
     if (!on()) { if (J.status) { J.status = null; drawChip(); drawStats(); } return; }
     const was = JSON.stringify([J.status?.thinking, J.status?.saying]);
-    J.status = await api('GET', '/api/status'); drawChip(); drawStats(); drawMic();
+    J.status = await api('GET', '/api/status'); drawChip(); drawStats(); drawMic(); window.backdrop?.james(J.status);
     const more = await api('GET', `/api/log?after=${J.after}`);
+    if (J.after) for (const e of more) { if (e.type === 'turn') window.backdrop?.said(); else if (e.type === 'tool') window.backdrop?.did(); }
     if (more.length) { J.after = more.at(-1).time; J.feed = [...J.feed, ...more].slice(-300); if (J.echo && more.some((e) => e.type === 'turn' && e.heard === J.echo)) J.echo = ''; }
     if (more.length || was !== JSON.stringify([J.status.thinking, J.status.saying])) drawFeed();
   } catch { /* he is going down or coming up; the next look says so */ } finally { polling = false; }

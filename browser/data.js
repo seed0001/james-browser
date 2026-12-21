@@ -26,10 +26,11 @@ try { visits = readFileSync(file('history.jsonl'), 'utf8').split('\n').filter(Bo
 const saveVisits = () => { const tmp = file('history.jsonl.tmp'); writeFileSync(tmp, visits.map((v) => `${JSON.stringify(v)}\n`).join('')); renameSync(tmp, file('history.jsonl')); };
 export function visited(url, title, by) {
   const last = visits.at(-1);
-  if (last?.url === url) { if (title) last.title = title; return; } // a reload isn't a new visit
+  if (last?.url === url) { if (title) last.title = title; return last.at; } // a reload isn't a new visit
   const v = { url, title: title || url, at: Date.now(), by };
   visits.push(v);
   appendFileSync(file('history.jsonl'), `${JSON.stringify(v)}\n`);
+  return v.at;
 }
 export function titled(url, title) { const v = visits.findLast((x) => x.url === url); if (v && title && v.title !== title) { v.title = title; saveSoon(); } }
 let timer = null;
@@ -38,7 +39,9 @@ export function flush() { if (timer) { clearTimeout(timer); timer = null; saveVi
 const has = (x, words) => words.every((w) => `${x.title} ${x.url}`.toLowerCase().includes(w));
 const wordsOf = (s) => String(s ?? '').toLowerCase().split(/\s+/).filter(Boolean);
 export const history = (find = '', most = 300) => { const w = wordsOf(find); const out = []; for (let i = visits.length - 1; i >= 0 && out.length < most; i--) if (has(visits[i], w)) out.push(visits[i]); return out; };
-export function forget(test) { const n = visits.length; visits = visits.filter((v) => !test(v)); saveVisits(); return n - visits.length; }
+let forgot = () => {}; // record.js takes the same visits out of its own
+export const onForget = (fn) => { forgot = fn; };
+export function forget(test) { const gone = visits.filter(test); visits = visits.filter((v) => !gone.includes(v)); saveVisits(); forgot(gone, !visits.length); return gone.length; }
 
 // For the address bar: bookmarks first, then places been, each address once.
 export function suggest(text) {

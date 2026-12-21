@@ -1,8 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('browser', {
   do: (name, ...args) => ipcRenderer.send('do', name, ...args),
-  menu: () => ipcRenderer.send('menu'),
-  header: (h) => ipcRenderer.send('header', h),
+  menu: (x, y) => ipcRenderer.send('menu', x, y),
+  header: (h, left) => ipcRenderer.send('header', h, left),
+  frame: (n) => ipcRenderer.send('frame', n),
   ask: (what, ...args) => ipcRenderer.invoke('ask', what, ...args),
   vault: (what, ...args) => ipcRenderer.invoke('vault', what, ...args),
   james: (what, ...args) => ipcRenderer.invoke('james', what, ...args),

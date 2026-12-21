@@ -132,6 +132,31 @@ export function act(doc, id, what, value) {
   return { ok: true };
 }
 
+// Where James clicked or wrote, shown on the page for a moment (the theme's "A ripple where he clicks", "A glow on the
+// field he types in", "Numbered marks of his last clicks"). Drawn over the page, takes no clicks, removes itself.
+export function mark(doc, id, kind, colour, trail) {
+  const S = window.__hands, el = S?.doc === doc ? S.els.get(id) : null;
+  if (!el?.isConnected) return;
+  const b = el.getBoundingClientRect(), d = document.createElement('div'), c = /^#[0-9a-f]{6}$/i.test(colour) ? colour : '#0f7c8a';
+  const put = (node, css) => { node.setAttribute('style', `${css};position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box`); return node; };
+  if (kind === 'none') d.hidden = true;
+  else if (kind === 'type') {
+    put(d, `left:${b.left - 3}px;top:${b.top - 3}px;width:${b.width + 6}px;height:${b.height + 6}px;border:2px solid ${c};border-radius:6px;box-shadow:0 0 14px ${c}99;transition:opacity .6s;opacity:1`);
+  } else {
+    put(d, `left:${b.left + b.width / 2 - 22}px;top:${b.top + b.height / 2 - 22}px;width:44px;height:44px;border:2px solid ${c};border-radius:50%;transform:scale(.3);transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .55s;opacity:.9`);
+  }
+  document.documentElement.append(d);
+  requestAnimationFrame(() => { if (kind !== 'type') d.style.transform = 'scale(1.4)'; setTimeout(() => { d.style.opacity = '0'; }, kind === 'type' ? 900 : 120); });
+  setTimeout(() => d.remove(), 1700);
+  if (kind === 'click' && trail) {
+    S.trail = (S.trail ?? []).filter((n) => n.isConnected).slice(-2);
+    const n = put(document.createElement('div'), `left:${b.left + b.width / 2 + 8}px;top:${b.top + b.height / 2 - 20}px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:${c};color:#fff;font:600 11px/18px system-ui,sans-serif;text-align:center;opacity:.92;transition:opacity 1s`);
+    n.textContent = String((S.clicks = (S.clicks ?? 0) + 1));
+    document.documentElement.append(n); S.trail.push(n);
+    setTimeout(() => { n.style.opacity = '0'; setTimeout(() => n.remove(), 1000); }, 6000);
+  }
+}
+
 export function enter(doc, id) {
   const S = window.__hands, el = S?.doc === doc ? S.els.get(id) : document.activeElement;
   if (!el) return { gone: true };

@@ -1,0 +1,56 @@
+/* The overlay (overlay.html): see-through everywhere except what it shows. Theme colours from theme.js. */
+html, body { margin: 0; height: 100%; background: transparent !important; overflow: hidden; font: var(--ui-size, 13px)/1.45 var(--font-ui, "Segoe UI", sans-serif); color: var(--text); user-select: none; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.popup { position: fixed; z-index: 5; background: var(--glass); backdrop-filter: blur(calc(var(--frost) + 6px)); border: 1px solid var(--line); border-radius: calc(var(--r) + 4px); box-shadow: var(--shadow-l); }
+html[data-mode=light] .popup { background: color-mix(in srgb, var(--card) 94%, transparent); }
+html[data-mode=dark] .popup { background: color-mix(in srgb, var(--card) 92%, transparent); }
+html[data-menuopen=scale] .popup { animation: popscale calc(130ms * var(--dur)) var(--ease) both; }
+html[data-menuopen=drop] .popup { animation: popdrop calc(150ms * var(--dur)) var(--ease) both; }
+html[data-menuopen=fade] .popup { animation: popfade calc(130ms * var(--dur)) var(--ease) both; }
+@keyframes popscale { from { opacity: 0; transform: scale(.96); } }
+@keyframes popdrop { from { opacity: 0; transform: translateY(calc(-6px * var(--dist))); } }
+@keyframes popfade { from { opacity: 0; } }
+html[data-areas=on] .popup { --blue: var(--area-menus); }
+.menu { min-width: 236px; max-width: 420px; padding: 6px; max-height: calc(100vh - 12px); overflow-y: auto; }
+.menu .item { display: flex; align-items: center; width: 100%; height: 32px; padding: 0 10px 0 6px; border-radius: var(--rc); text-align: left; gap: 6px; }
+.menu .item.on:not(:disabled), .menu .item:hover:not(:disabled) { background: var(--blue-soft); }
+.menu .item:disabled { color: var(--mist, var(--muted)); cursor: default; opacity: .6; }
+.menu .chk { width: 16px; color: var(--blue); flex: none; text-align: center; }
+.menu .lbl { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu .acc { color: var(--muted); font-size: 12px; padding-left: 18px; font-variant-numeric: tabular-nums; }
+.menu .sep { height: 1px; background: var(--line); margin: 5px 6px; }
+.menu .head { padding: 6px 10px 4px 28px; font-size: 12px; color: var(--muted); letter-spacing: var(--label-spacing); }
+.card { padding: 14px 16px; width: 330px; }
+.card .lbl { font-size: 12px; color: var(--muted); margin-bottom: 6px; letter-spacing: var(--label-spacing); }
+.card .sec { border-top: 1px solid var(--line); padding: 10px 0 2px; margin-top: 10px; }
+.card .sec.row { display: flex; align-items: center; justify-content: space-between; }
+.card .sec.row .lbl { margin: 0; }
+.who b { display: block; font-size: 14px; } .who small { color: var(--muted); } .who.good b::before { content: '● '; color: var(--green); } .who.bad b::before { content: '● '; color: var(--red); }
+.sws { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.sw { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); transition: transform calc(100ms * var(--dur)) var(--ease); }
+.sw:hover { transform: scale(1.12); } .sw.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); }
+.sws input[type=color] { width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; padding: 0; background: none; cursor: pointer; }
+.line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .line.end { justify-content: flex-end; }
+.btn { border: 1px solid var(--line); background: var(--card); padding: 5px 12px; border-radius: var(--rc); font-weight: 550; }
+.btn:hover { border-color: var(--mist, var(--line)); } .btn.small { padding: 3px 9px; font-size: 12px; } .btn.on { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
+.btn.go { background: var(--blue); border-color: var(--blue); color: var(--on-accent); } .btn.red { color: var(--red); }
+.seg { display: inline-flex; background: var(--field); border-radius: calc(var(--rc) + 2px); padding: 2px; gap: 2px; }
+.seg button { padding: 4px 10px; border-radius: var(--rc); color: var(--muted); font-size: 12px; } .seg button.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--shadow-s); }
+.zoom { display: flex; align-items: center; gap: 6px; } .zoom .num { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.perm { display: flex; align-items: center; justify-content: space-between; padding: 3px 0; text-transform: none; }
+.ask { display: flex; flex-direction: column; gap: 10px; width: 320px; }
+.install { width: 420px; } .install .top { display: flex; align-items: center; gap: 12px; font-size: 15px; } .install img { width: 40px; height: 40px; flex: none; }
+.install ul { margin: 0; padding: 0 0 0 18px; } .install li { padding: 2px 0; } .btn:disabled { opacity: .5; }
+.text { font: inherit; border: 1px solid var(--line); border-radius: var(--rc); padding: 6px 10px; background: var(--field); color: var(--text); user-select: text; }
+.text:focus-visible { outline: 1.5px solid var(--blue); box-shadow: var(--focus-glow); }
+body.peeking { padding: 0; }
+#peek { position: fixed; inset: 0; background: var(--card); border: 1px solid var(--line); border-radius: calc(var(--r) + 2px); overflow: hidden; display: flex; flex-direction: column; animation: popfade calc(140ms * var(--dur)) var(--ease) both; }
+#peek img { width: 100%; height: 170px; object-fit: cover; object-position: top; display: block; border-bottom: 1px solid var(--line); background: #fff; }
+#peek .cap { padding: 8px 10px; min-width: 0; } #peek b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; } #peek small { color: var(--muted); }
+#toasts { position: fixed; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; width: 356px; }
+.toast { max-width: 356px; padding: 10px 14px 10px 16px; border-radius: var(--rc); background: var(--card); box-shadow: inset 3px 0 0 var(--blue), var(--shadow-l); border: 1px solid var(--line); animation: toastin calc(180ms * var(--dur)) var(--ease) both; }
+.toast.good { box-shadow: inset 3px 0 0 var(--green), var(--shadow-l); } .toast.james { box-shadow: inset 3px 0 0 var(--james), var(--shadow-l); } .toast.bad { box-shadow: inset 3px 0 0 var(--red), var(--shadow-l); }
+.toast.leaving { animation: toastout calc(180ms * var(--dur)) var(--ease-out) forwards; }
+@keyframes toastin { from { opacity: 0; transform: translateY(calc(8px * var(--dist))); } }
+@keyframes toastout { to { opacity: 0; transform: translateY(calc(8px * var(--dist))); } }

@@ -58,6 +58,12 @@ export const BROWSER_TOOLS = [
   tool('browser_type', 'Write in a field on the page, or pick from a choice. Replaces what is in it.', { number: n('The field\'s number'), text: s('What to write, or the choice to pick'), enter: { type: 'boolean', description: 'true to press Enter after' } }, ['number', 'text']),
   tool('browser_control', `Everything else in the browser. back: the page before this one. owner_tab: read and work in the page ${config.ownerName} has on screen. show: put your tab on screen. sign_in: sign in on this page with what ${config.ownerName} has saved in the vault (it fills in and sends by itself; you never see or need the password). saved_logins: which sites have one. What goes in value: switch_tab and close_tab, a tab's number from list_tabs; new_tab and home_page, an address; scroll, up, down, top or bottom; press_key, a key like Escape or ctrl+a; seek, seconds; zoom, in, out or a percent; download, a link's number or an address; history, bookmarks and saved_logins, words to look for; sign_in, which account if there are several; delete_history, words or "everything".`,
     { action: { type: 'string', enum: ACTIONS }, value: s('Goes with the action, if it needs one') }, ['action']),
+  tool('browser_look', `How your browser looks: its themes and every setting of them (colours, textures, motion, tabs, frames, fonts, the new tab page). Only when ${config.ownerName} asks. list: the themes and the one in use. pick: use a theme. set: change one setting of the theme in use (list shows the names). reset: back to the theme's own settings (a setting, or all). random: make one up. schedule: off, windows, sun or times. day / night: the theme for the day or the night.`,
+    { action: { type: 'string', enum: ['list', 'pick', 'set', 'reset', 'random', 'schedule', 'day', 'night'] }, theme: s('A theme\'s name, for pick, day and night'), setting: s('A setting\'s name, for set and reset'), value: s('The new value, for set and schedule') }, ['action']),
+  tool('browser_extensions', `Chrome extensions in your browser. Only when ${config.ownerName} asks. list: the ones there are. store: open the Chrome Web Store, searching for value. add: put one in, value is its store address or id (empty for the store page you are on); ${config.ownerName} is then asked on screen and has to click yes. on, off, remove, press (opens it, like clicking its button): value is its name.`,
+    { action: { type: 'string', enum: ['list', 'store', 'add', 'on', 'off', 'remove', 'press'] }, value: s('What to search for, a store address, or an extension\'s name') }, ['action']),
+  tool('browser_record', `What has been done in the browser, and the notepad you and ${config.ownerName} share on your own page. Only for ${config.ownerName}. browsing: time spent, sites, searches and trails; value is how many days back (1 is today) or "all". show_web: put the web of every site and page visited on screen. show_analytics: put the analytics on screen. notepad: read it. write: add a line, value is the text. tick, rub_out: value is the note's number.`,
+    { action: { type: 'string', enum: ['browsing', 'show_web', 'show_analytics', 'notepad', 'write', 'tick', 'rub_out'] }, value: s('Goes with the action') }, ['action']),
 ];
 const NAMES = new Set(BROWSER_TOOLS.map((t) => t.function.name));
 export const isBrowser = (name) => NAMES.has(name);
@@ -69,5 +75,8 @@ export function did(name, a, about) {
   if (name === 'browser_read') return a.find ? `looked for "${a.find}" on the page` : `read part ${a.part ?? 1} of the page`;
   if (name === 'browser_click') return `clicked ${it}`;
   if (name === 'browser_type') return `wrote in ${it}`;
+  if (name === 'browser_look') return `look: ${a.action}${a.theme ? ` ${a.theme}` : ''}${a.setting ? ` ${a.setting}` : ''}${a.value !== undefined && a.value !== '' ? ` = ${a.value}` : ''}`;
+  if (name === 'browser_extensions') return `extensions: ${a.action}${a.value ? ` ${a.value}` : ''}`;
+  if (name === 'browser_record') return `${a.action === 'browsing' ? 'looked at the browsing' : String(a.action).replace(/_/g, ' ')}${a.value ? ` ${a.value}` : ''}`;
   return `browser: ${String(a.action).replace(/_/g, ' ')}${a.value ? ` ${a.value}` : ''}`;
 }

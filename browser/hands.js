@@ -3,7 +3,10 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { config } from '../src/config.js';
 import { isPrivateUrl, searchUrl, toUrl } from './address.js';
 import * as data from './data.js';
-import { bringFront, does, downloads, frontTab, inPages, go, openTab, PARTITION, tabOf, tabs, ownerIsHere, win } from './main.js';
+import * as extensions from './extensions.js';
+import * as record from './record.js';
+import { bringFront, does, downloads, draw, fetchAs, frontTab, noted, inPages, go, openTab, PARTITION, tabOf, tabs, ownerIsHere, win } from './main.js';
+import * as looks from './looks.js';
 import * as page from './page.js';
 import { savedLogins, signIn } from './signins.js';
 
@@ -69,7 +72,7 @@ const pdfs = new Map();
 async function pdfLines(tab) {
   const url = tab.wc.getURL();
   if (!pdfs.has(url)) {
-    const bytes = Buffer.from(await (await within(session.fromPartition(PARTITION[tab.who]).fetch(url), 30_000, 'the PDF took too long')).arrayBuffer());
+    const bytes = Buffer.from(await (await within(tab.who === 'main' ? fetchAs(session.fromPartition(PARTITION.main), url) : session.fromPartition(PARTITION[tab.who]).fetch(url), 30_000, 'the PDF took too long')).arrayBuffer());
     const { text } = await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: false });
     if (pdfs.size > 5) pdfs.delete(pdfs.keys().next().value);
     pdfs.set(url, text.flatMap((t, i) => [{ bits: [{ s: `# Page ${i + 1} of the PDF` }] }, ...(t.match(/[\s\S]{1,600}(?:\s|$)/g) ?? []).map((s) => ({ bits: [{ s }] }))]));
@@ -166,6 +169,14 @@ function thing(lane, number) {
   show(t.tab);
   return t;
 }
+// His marks on the page as he clicks and writes, as the theme says; the tab's "acting" light in the strip for 2 seconds.
+function marked(t, kind) {
+  const s = looks.settings(looks.showing());
+  t.tab.actedAt = Date.now(); draw(); setTimeout(draw, 2100);
+  if (kind === 'click' ? !s.clickMarks && !s.actionTrail : !s.typingGlow) return;
+  run(t.frame, page.mark, [t.doc, t.id, s.clickMarks || kind === 'type' ? kind : 'none', s.james, Boolean(s.actionTrail)], true).catch(() => {});
+}
+
 async function worked(lane, t, done, signal) {
   if (done?.gone) throw new Error(`"${t.label}" isn't on the page any more; read the page again`);
   if (done?.no) throw new Error(`"${t.label}": ${done.no}`);
@@ -248,15 +259,45 @@ const TOOLS = {
   browser_read: ({ part, find }, lane) => { reading(lane); return look(lane, { part, find }); },
   async browser_click({ number }, lane, signal) {
     const t = thing(lane, number); t.tab.opened = null;
+    marked(t, 'click');
     const r = await run(t.frame, page.act, [t.doc, t.id, 'click'], true).catch((err) => (/isn't answering/.test(err.message) ? { no: err.message } : { gone: true }));
     if (r?.gone && t.href) { lane.view = null; go(t.tab, safe(lane, t.href)); await settle(t.tab, signal); return look(lane); } // a link on a page he has left: it still goes where it went
     return worked(lane, t, r, signal);
   },
   async browser_type({ number, text, enter }, lane, signal) {
     const t = thing(lane, number); t.tab.opened = null;
+    marked(t, 'type');
     const r = await run(t.frame, page.act, [t.doc, t.id, 'type', String(text ?? '')], true);
     if (r.ok && enter) await run(t.frame, page.enter, [t.doc, t.id], true).catch(() => {});
     return worked(lane, t, r, signal);
+  },
+  // How the browser looks (looks.js): the owner's own window, so only the owner's lines reach it.
+  browser_look: (args, lane) => {
+    if (lane.who !== 'main') throw new Error(`only ${config.ownerName} can change how the browser looks`);
+    return looks.look(args ?? {});
+  },
+  // Extensions (extensions.js). He can ask for one; it goes in when the owner says yes on the card.
+  async browser_extensions({ action, value }, lane) {
+    if (lane.who !== 'main') throw new Error(`only ${config.ownerName} can have you do that`);
+    if (action === 'list') return extensions.list().map((x) => `- ${x.name} ${x.version}, ${x.on ? 'on' : 'off'}${x.problem ? ` (${x.problem})` : ''}: ${x.about}`).join('\n') || 'No extensions yet.';
+    if (action === 'store') { const tab = myTab(lane); go(tab, value ? `https://chromewebstore.google.com/search/${encodeURIComponent(value)}` : 'https://chromewebstore.google.com/category/extensions'); await settle(tab); return look(lane); }
+    if (action === 'add') { const name = await extensions.add(value || lane.tab?.url); return /\.$/.test(name) ? name : `${name}: ${config.ownerName} is being asked on screen now. It isn't in until they click "Add it".`; }
+    const id = extensions.find(value); if (!id) throw new Error('that extension isn\'t here; list shows the ones that are');
+    if (action === 'on' || action === 'off') await extensions.does.extOn(id, action === 'on');
+    else if (action === 'remove') await extensions.does.extRemove(id);
+    else if (action === 'press') extensions.does.extPress(id);
+    else throw new Error('there is no such action');
+    return 'Done.';
+  },
+  // What has been written down about the browsing, and the notepad on his own page.
+  browser_record({ action, value }, lane) {
+    if (lane.who !== 'main') throw new Error(`only ${config.ownerName} can have you do that`);
+    if (action === 'browsing') return record.told(/all|ever/i.test(value ?? '') ? 0 : Math.max(1, Math.min(400, parseInt(value, 10) || 1)));
+    if (action === 'show_web' || action === 'show_analytics') { const name = action.slice(5); does.panel(''); does.panel(name); return 'It\'s on screen.'; }
+    if (action === 'notepad') return record.notes().map((n) => `${n.id}. ${n.done ? '(done) ' : ''}${n.text} (${n.by})`).join('\n') || 'The notepad is empty.';
+    if (action === 'write') { if (!record.noteAdd(value, config.name)) throw new Error('there is nothing to write'); noted(); return 'It\'s on the notepad.'; }
+    if (action === 'tick' || action === 'rub_out') { const ok = action === 'tick' ? record.noteSet(value, { done: true }) : record.noteDrop(value); if (!ok) throw new Error('there is no note with that number'); noted(); return 'Done.'; }
+    throw new Error('there is no such action');
   },
   async browser_control({ action, value }, lane, signal) {
     const c = Object.hasOwn(CONTROLS, action) ? CONTROLS[action] : null;

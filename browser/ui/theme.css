@@ -1,0 +1,319 @@
+/* The theme (looks.js through theme.js): every part of the browser's own window reads the variables and data-
+   attributes set on <html>. Loaded after ui.css and pages.css, so it has the last word. Web pages are never styled. */
+@font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
+:root { --dur: 1; --dist: 1; --ease: cubic-bezier(.2,.8,.2,1); --ease-out: cubic-bezier(.4,0,1,1); --r: 8px; --rc: 6px; --pad: 1; --frame-w: 1px; --lift: -1px; --press: .96;
+  --strip-h: 40px; --tab-h: 34px; --bar-h: 46px; --icon: 18px; --icon-stroke: 1.6; --side-w: 240px; }
+html, body { background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: var(--ui-size, 13px); }
+html[data-smoothing=grey] body { -webkit-font-smoothing: antialiased; }
+::selection { background: var(--sel); color: var(--sel-text); }
+h1, h2, .nt-clock, .look-name span:first-child { font-family: var(--font-head); }
+h1 { font-weight: var(--head-weight); }
+h2, .label { letter-spacing: var(--label-spacing); }
+html[data-smallcaps=on] h2, html[data-smallcaps=on] .label { font-variant: all-small-caps; font-size: 14px; }
+.num, time, #found, #zoom, progress, .nt-clock, .ev time { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+a { color: var(--link); }
+input.text, select, textarea.text, #find input, .btn, button.btn { border-radius: var(--rc); }
+input.text, select, textarea.text, #find input { background: var(--field); color: var(--text); border-color: var(--line); }
+input.text:focus-visible, select:focus-visible, textarea.text:focus-visible, #find input:focus-visible { outline: 1.5px solid var(--blue); outline-offset: -1px; box-shadow: var(--focus-glow); }
+button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.btn { background: var(--card); transition: transform calc(90ms * var(--dur)) var(--ease), border-color calc(120ms * var(--dur)), box-shadow calc(120ms * var(--dur)); position: relative; overflow: hidden; }
+.btn:hover:not(:disabled) { transform: translateY(var(--lift)); box-shadow: var(--shadow-s); }
+.btn:active:not(:disabled) { transform: scale(var(--press)); }
+.btn.go:hover { box-shadow: 0 0 calc(18px * var(--glow)) color-mix(in srgb, var(--blue) 60%, transparent), var(--shadow-s); }
+.icon { width: calc(var(--icon) + 16px); height: calc(var(--icon) + 16px); border-radius: var(--rc); transition: transform calc(90ms * var(--dur)) var(--ease), background calc(120ms * var(--dur)); position: relative; overflow: hidden; }
+.icon svg { width: var(--icon); height: var(--icon); stroke-width: var(--icon-stroke); }
+.icon:active:not(:disabled) { transform: scale(var(--press)); }
+.icon:disabled { opacity: .35; }
+html[data-iconstyle=filled] #bar .icon svg, html[data-iconstyle=filled] #new svg { fill: currentColor; fill-opacity: .9; stroke-width: 1.2; }
+html[data-iconstyle=duotone] #bar .icon svg, html[data-iconstyle=duotone] #new svg { fill: var(--blue); fill-opacity: .22; }
+html[data-density=compact] .row, html[data-density=compact] .set { padding-top: 5px; padding-bottom: 5px; }
+html[data-density=roomy] .row { padding: 11px 14px; } html[data-density=roomy] .set { padding: 17px 0; }
+
+/* ---- Scrollbars on the browser's own pages ---- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--line) 80%, var(--text) 20%) transparent; }
+html[data-scrollthumb=accent] * { scrollbar-color: color-mix(in srgb, var(--blue) 70%, transparent) transparent; }
+html[data-scrollwidth=normal] * { scrollbar-width: auto; }
+html[data-scrollwidth=hidden] *:not(:hover) { scrollbar-color: transparent transparent; }
+
+/* ---- The backdrop: texture, glow, motion, and the veil over them ---- */
+.backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.backdrop canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.bd-tex { opacity: var(--tex-strength); transform-origin: center; }
+.bd-fields { image-rendering: auto; filter: blur(8px); opacity: calc(var(--glow) * .55); mix-blend-mode: normal; }
+html[data-mode=light] .bd-fields { opacity: calc(var(--glow) * .35); }
+.bd-net { height: auto; }
+.bd-veil { position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 50% 45%, transparent 45%, rgba(0,0,0,calc(var(--vignette) * .45)) 100%); }
+.bd-veil::after { content: ''; position: absolute; inset: 0; opacity: var(--grain);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+html[data-scanlines=on] .bd-veil::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
+html[data-mode=light][data-scanlines=on] .bd-veil::before { background: repeating-linear-gradient(0deg, rgba(15,27,51,.06) 0 1px, transparent 1px 3px); }
+body > header, body > main, #vtabs, #workframe { position: relative; z-index: 1; }
+html.theme-switching .bd-tex, html.theme-switching .bd-net { transition: opacity .3s; }
+
+/* ---- Tab strip ---- */
+header { background: transparent; border-bottom-color: var(--line); }
+#strip { height: var(--strip-h); background: var(--strip); }
+html[data-texstrip=on] #strip { background: color-mix(in srgb, var(--strip) 55%, transparent); }
+.tab { height: var(--tab-h); width: var(--tab-max); flex: 0 1 var(--tab-max); min-width: var(--tab-min); position: relative; overflow: visible;
+  transition: background calc(120ms * var(--dur)), color calc(120ms * var(--dur)), box-shadow calc(160ms * var(--dur)); }
+.tab:hover { background: var(--hover); }
+.tab .x { opacity: 1; transition: opacity calc(120ms * var(--dur)); }
+html[data-tabclose=hover] .tab:not(:hover):not(.front) .x, html[data-tabclose=front] .tab:not(.front) .x { opacity: 0; pointer-events: none; }
+html[data-tabclose=front] .tab:not(.front) .x { display: none; }
+.tab.front, #jamestab.front { background: var(--card); color: var(--text); box-shadow: var(--shadow-s); }
+html[data-texstrip=on][data-fronttab=glass] .tab.front, html[data-fronttab=glass] #jamestab.front { background: var(--glass); backdrop-filter: blur(var(--frost)); }
+html[data-fronttab=fill] .tab.front, html[data-fronttab=fill] #jamestab.front { background: var(--blue); color: var(--on-accent); }
+html[data-fronttab=fill] .tab.front .his { background: color-mix(in srgb, var(--on-accent) 20%, transparent); color: var(--on-accent); }
+html[data-fronttab=underline] .tab.front, html[data-fronttab=underline] #jamestab.front { background: transparent; box-shadow: inset 0 calc(-1 * var(--marker)) 0 var(--blue); }
+html[data-fronttab=topbar] .tab.front, html[data-fronttab=topbar] #jamestab.front { box-shadow: inset 0 var(--marker) 0 var(--blue), var(--shadow-s); }
+html[data-backtabs=faint] .tab:not(.front) { background: var(--hover); }
+html[data-backtabs=outlined] .tab:not(.front) { box-shadow: inset 0 0 0 1px var(--line); }
+html[data-dividers=on] .tab:not(.front):not(:hover) + .tab:not(.front):not(:hover)::before { content: ''; position: absolute; left: -1px; top: 25%; height: 50%; width: 1px; background: var(--line); }
+/* shapes */
+.tab, #jamestab { border-radius: calc(var(--r) * .9) calc(var(--r) * .9) 0 0; }
+html[data-tabshape=folder] .tab.front::after, html[data-tabshape=folder] .tab.front::before, html[data-tabshape=folder] #jamestab.front { --flare: 10px; }
+html[data-tabshape=folder] .tab.front::after { content: ''; position: absolute; bottom: 0; right: -10px; width: 10px; height: 10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--card) 10px); pointer-events: none; }
+html[data-tabshape=folder][data-dividers] .tab.front::before { content: ''; position: absolute; bottom: 0; left: -10px; width: 10px; height: 10px; top: auto; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--card) 10px); pointer-events: none; }
+html[data-tabshape=folder][data-fronttab=underline] .tab.front::after, html[data-tabshape=folder][data-fronttab=underline] .tab.front::before,
+html[data-tabshape=folder][data-fronttab=fill] .tab.front::after, html[data-tabshape=folder][data-fronttab=fill] .tab.front::before,
+html[data-tabshape=folder][data-fronttab=glass] .tab.front::after, html[data-tabshape=folder][data-fronttab=glass] .tab.front::before { display: none; }
+html[data-tabshape=plate] .tab, html[data-tabshape=plate] #jamestab { border-radius: 3px 3px 0 0; }
+html[data-tabshape=plate] .tab.front { box-shadow: inset 1px 1px 0 color-mix(in srgb, #fff 18%, transparent), inset -1px 0 0 color-mix(in srgb, #000 18%, transparent), var(--shadow-s); }
+html[data-tabshape=cut] .tab, html[data-tabshape=cut] #jamestab { border-radius: 0; clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%, 0 9px); }
+html[data-tabshape=flat] .tab, html[data-tabshape=flat] #jamestab { border-radius: 0; }
+html[data-tabshape=flat] .tab.front, html[data-tabshape=flat] #jamestab.front { background: transparent; box-shadow: inset 0 calc(-1 * var(--marker)) 0 var(--blue); }
+html[data-tabshape=pill] #strip { align-items: center; }
+html[data-tabshape=pill] .tab, html[data-tabshape=pill] #jamestab { border-radius: 999px; height: calc(var(--tab-h) - 6px); }
+html[data-tabshape=trapezoid] .tab, html[data-tabshape=trapezoid] #jamestab { border-radius: 4px 4px 0 0; clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 100%, 0 100%); padding-left: 16px; padding-right: 12px; }
+/* loading */
+.tab .spin { border-color: color-mix(in srgb, var(--blue) 25%, transparent); border-top-color: var(--blue); }
+html[data-tabloading=pulse] .tab.busy { animation: tabpulse calc(1.2s / max(var(--dur), .01)) ease-in-out infinite; }
+html[data-tabloading=pulse] .tab .spin, html[data-tabloading=bar] .tab .spin { border: 0; background: var(--blue); border-radius: 4px; animation: none; opacity: .5; width: 12px; height: 12px; }
+html[data-tabloading=blip] .tab .spin { border: 0; border-radius: 50%; background: radial-gradient(circle, var(--blue) 0 2px, transparent 2.5px), conic-gradient(from 0deg, color-mix(in srgb, var(--blue) 70%, transparent), transparent 30%); }
+html[data-tabloading=dots] .tab .spin { border: 0; width: 16px; background: radial-gradient(circle, var(--blue) 1.6px, transparent 2px) 0 50% / 5.3px 6px repeat-x; animation: dots calc(.9s / max(var(--dur), .01)) steps(3) infinite; border-radius: 0; }
+@keyframes tabpulse { 50% { background: color-mix(in srgb, var(--blue) 14%, transparent); } }
+@keyframes dots { from { clip-path: inset(0 66% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.tab .bar { position: absolute; left: 8px; right: 8px; bottom: 1px; height: 2px; border-radius: 2px; overflow: hidden; pointer-events: none; }
+.tab .bar::before { content: ''; position: absolute; inset: 0; width: 40%; background: var(--blue); animation: slide calc(1.1s / max(var(--dur), .01)) var(--ease) infinite; }
+html[data-loadline=off]:not([data-tabloading=bar]) .tab .bar { display: none; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+/* icons, sound, James */
+html[data-tabicon=tinted] .tab img { filter: saturate(.4) sepia(.2) hue-rotate(170deg) saturate(1.4); }
+html[data-tabicon=mono] .tab img { filter: grayscale(1) contrast(1.1) opacity(.8); }
+.tab .snd .bars { display: inline-flex; gap: 1.5px; align-items: flex-end; height: 11px; }
+.tab .snd .bars i { width: 2px; background: currentColor; border-radius: 1px; animation: eq calc(.7s / max(var(--dur), .01)) ease-in-out infinite alternate; }
+.tab .snd .bars i:nth-child(2) { animation-delay: -.25s; } .tab .snd .bars i:nth-child(3) { animation-delay: -.5s; }
+@keyframes eq { from { height: 3px; } to { height: 11px; } }
+html[data-tabsound=wave] .tab .snd .bars i { width: 1.5px; animation-duration: calc(.45s / max(var(--dur), .01)); }
+.tab.his-tab { --jc: var(--james); }
+html[data-jamestabs=edge] .tab.his-tab, html[data-jamestabs=all] .tab.his-tab { box-shadow: inset 0 2px 0 var(--james); }
+html[data-jamestabs=edge] .tab.his-tab.front, html[data-jamestabs=all] .tab.his-tab.front { box-shadow: inset 0 2px 0 var(--james), var(--shadow-s); }
+html[data-jamestabs=glow] .tab.his-tab, html[data-jamestabs=all] .tab.his-tab.acting { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--james) 50%, transparent), 0 0 calc(14px * (var(--glow) + .3)) color-mix(in srgb, var(--james) 45%, transparent); }
+html[data-jamestabs=edge] .tab .his, html[data-jamestabs=glow] .tab .his { display: none; }
+.tab.his-tab.acting { animation: acting calc(1.6s / max(var(--dur), .01)) ease-in-out infinite; }
+@keyframes acting { 50% { box-shadow: inset 0 2px 0 var(--james), 0 0 16px color-mix(in srgb, var(--james) 50%, transparent); } }
+html[data-fromsite=on] .tab[style*="--tint"] { box-shadow: inset 0 2px 0 var(--tint); }
+/* opening */
+html[data-tabopen=grow] .tab.new { animation: tabgrow calc(180ms * var(--dur)) var(--ease) both; }
+html[data-tabopen=slide] .tab.new { animation: tabslide calc(200ms * var(--dur)) var(--ease) both; }
+html[data-tabopen=fade] .tab.new { animation: fadein calc(180ms * var(--dur)) var(--ease) both; }
+@keyframes tabgrow { from { max-width: 0; min-width: 0; opacity: 0; } to { max-width: var(--tab-max); opacity: 1; } }
+@keyframes tabslide { from { transform: translateX(calc(-24px * var(--dist))); opacity: 0; } }
+@keyframes fadein { from { opacity: 0; } }
+.tab.dragging { opacity: .9; transform: scale(1.02); box-shadow: var(--shadow-m); z-index: 2; }
+/* the tab preview: a picture of the page under the tab */
+#preview { position: fixed; z-index: 20; width: 280px; border-radius: var(--r); background: var(--glass); backdrop-filter: blur(var(--frost)); box-shadow: var(--shadow-l); border: 1px solid var(--line); overflow: hidden; pointer-events: none; animation: rise calc(160ms * var(--dur)) var(--ease) both; }
+#preview img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; background: var(--field); }
+#preview div { padding: 8px 10px; } #preview b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; } #preview small { color: var(--muted); }
+@keyframes rise { from { opacity: 0; transform: translateY(calc(4px * var(--dist))); } }
+
+/* ---- Toolbar ---- */
+#bar { height: var(--bar-h); background: var(--card); position: relative; }
+html[data-textoolbar=on] #bar, html[data-textoolbar=on] #marks { background: var(--glass); backdrop-filter: blur(var(--frost)); }
+html[data-barstyle=glass] #bar, html[data-barstyle=glass] #marks { background: var(--glass); backdrop-filter: blur(var(--frost)); }
+html[data-barstyle=joined] #bar, html[data-barstyle=joined] #marks { background: transparent; }
+html[data-barstyle=joined] header { border-bottom: 0; }
+html[data-barstyle=floating] #bar { margin: 4px 6px; border-radius: var(--r); box-shadow: var(--shadow-m); border: 1px solid var(--line); height: calc(var(--bar-h) - 4px); }
+html[data-barstyle=floating] header { border-bottom: 0; padding-bottom: 2px; }
+#bar .icon:hover:not(:disabled) { background: var(--hover); }
+#back, #forward, #reload, #home, #star, #key, #zoom, #jameschip, #downloads { }
+html[data-btnback=off] #back, html[data-btnforward=off] #forward, html[data-btnreload=off] #reload, html[data-btnhome=off] #home, html[data-btnstar=off] #star,
+html[data-btnkey=off] #key, html[data-btnzoom=off] #zoom, html[data-btnchip=off] #jameschip, html[data-btndownloads=off] #downloads { display: none !important; }
+#edge { position: absolute; left: 0; right: 0; top: 0; height: 1px; pointer-events: none; display: none; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--glow-c) 80%, transparent), transparent); background-size: 40% 100%; background-repeat: no-repeat; }
+html[data-edgelight=on] #edge { display: block; }
+html[data-edgelight=on][data-edgemotion=still] #edge { background-size: 100% 100%; opacity: .6; }
+html[data-edgelight=on][data-edgemotion=pass] #edge { animation: pass calc(8s / max(var(--dur), .01)) linear infinite; }
+html[data-edgelight=on][data-edgemotion=progress] #edge { background-size: var(--load, 0%) 100%; background-position: 0 0; }
+@keyframes pass { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+#progress { position: absolute; left: 0; bottom: -1px; height: 2px; width: 0; background: var(--blue); z-index: 3; pointer-events: none; opacity: 0; box-shadow: 0 0 calc(10px * var(--glow)) var(--blue); transition: width .3s var(--ease), opacity .3s; }
+#progress.james { background: var(--james); box-shadow: 0 0 calc(10px * var(--glow)) var(--james); }
+html:not([data-progress=line]) #progress { display: none; }
+/* address bar */
+#where { height: 34px; border-radius: calc(var(--rc) + 2px); background: var(--field); border: 1px solid transparent; position: relative; transition: background calc(120ms * var(--dur)), box-shadow calc(160ms * var(--dur)), border-color calc(120ms * var(--dur)), transform calc(120ms * var(--dur)) var(--ease); overflow: hidden; }
+html[data-addrshape=square] #where { border-radius: 2px; }
+html[data-addrshape=pill] #where { border-radius: 999px; padding-left: 14px; }
+html[data-addrshape=underline] #where { border-radius: 0; background: transparent; border: 0; border-bottom: 1.5px solid var(--line); }
+html[data-addrrest=outlined] #where { background: transparent; border-color: var(--line); }
+html[data-addrrest=invisible] #where:not(:hover):not(:focus-within) { background: transparent; }
+html[data-addrwidth=centred] #where { max-width: 720px; margin-left: auto; margin-right: auto; }
+#where:focus-within { background: var(--card); }
+html[data-addrfocus=border] #where:focus-within, html[data-addrfocus=all] #where:focus-within { border-color: var(--blue); }
+html[data-addrfocus=glow] #where:focus-within, html[data-addrfocus=all] #where:focus-within { box-shadow: var(--focus-glow); }
+html[data-addrfocus=lift] #where:focus-within, html[data-addrfocus=all] #where:focus-within { transform: translateY(calc(-1px * var(--dist))); box-shadow: var(--focus-glow), var(--shadow-m); }
+html[data-addrfocus=lift] #where:focus-within { box-shadow: var(--shadow-m); }
+#where .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: color-mix(in srgb, var(--blue) 12%, transparent); pointer-events: none; transition: width .3s var(--ease), opacity .4s; }
+html:not([data-progress=fill]) #where .fill { display: none; }
+#where.edge-good { box-shadow: inset 3px 0 0 var(--green); } #where.edge-bad { box-shadow: inset 3px 0 0 var(--red); }
+#site { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 7px; margin-left: -4px; margin-right: 4px; border-radius: var(--rc); white-space: nowrap; font-size: 12px; flex: none; }
+#site:hover { background: var(--hover); }
+#site svg { width: 14px; height: 14px; }
+#site.good { color: var(--green); } #site.bad { color: var(--red); } #site.page { color: var(--muted); } #site.mine { color: var(--teal); }
+#site .word { display: none; } html[data-security=word] #site .word, #site.bad .word { display: inline; }
+html[data-security=edge] #site.good svg { display: none; }
+#site[hidden] { display: none; }
+#lock:empty { display: none; }
+/* the address, shown short: the site's name stands out */
+#addrview { position: absolute; left: var(--al, 44px); right: 120px; top: 0; bottom: 0; display: flex; align-items: center; white-space: nowrap; overflow: hidden; pointer-events: none; font-size: 13.5px; color: var(--muted); }
+#addrview b { font-weight: 450; color: var(--text); }
+#where:focus-within #addrview, #addrview:empty { display: none; }
+#where:not(:focus-within) #address.shown-short { color: transparent; }
+html[data-domain=off] #addrview b { color: inherit; }
+/* suggestions, bookmarks bar, find, asks */
+#suggestions { background: var(--glass); backdrop-filter: blur(var(--frost)); border-top: 1px solid var(--line); animation: rise calc(140ms * var(--dur)) var(--ease) both; }
+.sug { border-radius: var(--rc); transition: background calc(100ms * var(--dur)); }
+.sug .k { width: 16px; color: var(--muted); flex: none; } .sug .k svg { width: 14px; height: 14px; }
+.sug b mark { background: none; color: inherit; font-weight: 700; }
+#marks { background: var(--card); height: 34px; align-items: center; }
+#marks button { border-radius: var(--rc); display: inline-flex; align-items: center; gap: 6px; }
+#marks img { width: 14px; height: 14px; }
+#find { background: var(--glass); backdrop-filter: blur(var(--frost)); animation: rise calc(160ms * var(--dur)) var(--ease) both; }
+#find.none #findtext { background: var(--red-soft); }
+.ask { background: var(--blue-soft); animation: rise calc(180ms * var(--dur)) var(--ease) both; }
+.ask.james { background: var(--teal-soft); box-shadow: inset 3px 0 0 var(--james); }
+
+/* ---- James's chip ---- */
+.chip { border-radius: 999px; transition: background calc(120ms * var(--dur)); }
+.chip i { transition: background calc(200ms * var(--dur)); }
+.chip.thinking i, .side .how.thinking i { background: var(--blue); }
+html[data-thinking=pulse] .chip.thinking i { animation: pulse calc(1.1s / max(var(--dur), .01)) ease-in-out infinite; }
+html[data-thinking=ring] .chip.thinking i { background: transparent; border: 2px solid color-mix(in srgb, var(--blue) 30%, transparent); border-top-color: var(--blue); animation: turn calc(1.2s / max(var(--dur), .01)) linear infinite; width: 10px; height: 10px; }
+html[data-thinking=scan] .chip.thinking { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--blue) 18%, transparent), transparent) 0 0 / 40% 100% no-repeat; animation: pass calc(1.4s / max(var(--dur), .01)) linear infinite; }
+html[data-thinking=dots] .chip.thinking i { width: 16px; border-radius: 0; background: radial-gradient(circle, var(--blue) 1.6px, transparent 2px) 0 50% / 5.3px 6px repeat-x; animation: dots calc(.9s / max(var(--dur), .01)) steps(3) infinite; }
+.chip.speaking i { background: var(--james); }
+html[data-speaking=bars] .chip.speaking i { width: 14px; height: 10px; border-radius: 0; background: linear-gradient(var(--james), var(--james)) 0 100% / 2px 40% no-repeat, linear-gradient(var(--james), var(--james)) 4px 100% / 2px 90% no-repeat, linear-gradient(var(--james), var(--james)) 8px 100% / 2px 60% no-repeat, linear-gradient(var(--james), var(--james)) 12px 100% / 2px 80% no-repeat; animation: speakbars calc(.5s / max(var(--dur), .01)) ease-in-out infinite alternate; }
+html[data-speaking=ripple] .chip.speaking i { box-shadow: 0 0 0 0 var(--james); animation: ripplering calc(1.2s / max(var(--dur), .01)) var(--ease) infinite; }
+html[data-speaking=glow] .chip.speaking { box-shadow: 0 0 calc(16px * (var(--glow) + .3)) color-mix(in srgb, var(--james) 55%, transparent); animation: glowpulse calc(1.4s / max(var(--dur), .01)) ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.5); opacity: .55; } }
+@keyframes speakbars { to { background-size: 2px 90%, 2px 40%, 2px 85%, 2px 50%; } }
+@keyframes ripplering { to { box-shadow: 0 0 0 7px transparent; } }
+@keyframes glowpulse { 50% { box-shadow: 0 0 4px color-mix(in srgb, var(--james) 30%, transparent); } }
+html[data-chip=word] .chip i { display: none; }
+html[data-chip=mark] .chip i { width: 14px; height: 14px; border-radius: 4px; background: conic-gradient(var(--james), var(--blue), var(--james)); animation: turn calc(6s / max(var(--dur), .01)) linear infinite; }
+html[data-chip=mark] .chip.off i { animation: none; background: var(--mist); }
+
+/* ---- Under the header: the browser's own pages over the backdrop ---- */
+main { background: transparent; }
+main[data-kind=panel] .sheet, main[data-kind=error] .start, .jpage > .sheet, .jpage .live #feed { background: var(--glass); backdrop-filter: blur(var(--frost)); border: 1px solid var(--line); border-radius: var(--r); padding: calc(22px * var(--pad)) calc(26px * var(--pad)); box-shadow: var(--shadow-m); position: relative; }
+main[data-kind=panel] .sheet { animation: panelin calc(200ms * var(--dur)) var(--ease) both; }
+@keyframes panelin { from { opacity: 0; transform: translateX(calc(16px * var(--dist))); } }
+html[data-areas=on] main[data-panel=history] { --blue: var(--area-history); }
+html[data-areas=on] main[data-panel=downloads] { --blue: var(--area-downloads); }
+html[data-areas=on] main[data-panel=passwords] { --blue: var(--area-passwords); }
+html[data-areas=on] main[data-panel=settings], html[data-areas=on] main[data-panel=look] { --blue: var(--area-settings); }
+html[data-areas=on] main[data-kind=james] { --blue: var(--area-james); }
+html[data-areas=on] main[data-kind=newtab] { --blue: var(--area-newtab); }
+html[data-areas=on] #tabs, html[data-areas=on] #strip { --blue: var(--area-tabs); }
+html[data-areas=on] #where { --blue: var(--area-address); }
+html[data-areas=on] #marks { --blue: var(--area-marks); }
+.row { border-radius: var(--rc); transition: background calc(100ms * var(--dur)), transform calc(120ms * var(--dur)) var(--ease); }
+.row:hover { background: var(--hover); }
+.row.on, .row:focus-within { box-shadow: inset 3px 0 0 var(--blue); background: var(--blue-soft); }
+.row .by, .by { color: var(--teal); background: var(--teal-soft); padding: 1px 7px; border-radius: 4px; font-size: 11.5px; font-weight: 600; }
+main h2.day { position: sticky; top: -22px; background: var(--glass); backdrop-filter: blur(var(--frost)); padding: 6px 0; z-index: 1; margin: 14px 0 4px; }
+.set input[type=checkbox], .switch { appearance: none; width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--text) 20%, transparent); position: relative; cursor: pointer; transition: background calc(140ms * var(--dur)); flex: none; margin: 0; }
+.set input[type=checkbox]::after, .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform calc(140ms * var(--dur)) var(--ease); }
+.set input[type=checkbox]:checked, .switch:checked { background: var(--green); }
+.set input[type=checkbox]:checked::after, .switch:checked::after { transform: translateX(14px); }
+progress { accent-color: var(--blue); }
+progress.done { accent-color: var(--green); }
+.row.flash { animation: flash calc(900ms * var(--dur)) var(--ease); }
+@keyframes flash { 30% { background: var(--green-soft); } }
+
+/* frames: on cards, panels, menus, pop-ups and tiles, as the theme says */
+:is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu) { position: relative; }
+html[data-frame=brackets] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu)::before { content: ''; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(var(--frame-c), var(--frame-c)) 0 0 / 12px var(--frame-w), linear-gradient(var(--frame-c), var(--frame-c)) 0 0 / var(--frame-w) 12px,
+    linear-gradient(var(--frame-c), var(--frame-c)) 100% 0 / 12px var(--frame-w), linear-gradient(var(--frame-c), var(--frame-c)) 100% 0 / var(--frame-w) 12px,
+    linear-gradient(var(--frame-c), var(--frame-c)) 0 100% / 12px var(--frame-w), linear-gradient(var(--frame-c), var(--frame-c)) 0 100% / var(--frame-w) 12px,
+    linear-gradient(var(--frame-c), var(--frame-c)) 100% 100% / 12px var(--frame-w), linear-gradient(var(--frame-c), var(--frame-c)) 100% 100% / var(--frame-w) 12px; background-repeat: no-repeat; }
+html[data-frame=hud] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu)::before { content: ''; position: absolute; inset: -1px; pointer-events: none;
+  background: linear-gradient(var(--frame-c), var(--frame-c)) 0 0 / 18px var(--frame-w), linear-gradient(var(--frame-c), var(--frame-c)) 0 0 / var(--frame-w) 18px,
+    linear-gradient(var(--frame-c), var(--frame-c)) 100% 100% / 18px var(--frame-w), linear-gradient(var(--frame-c), var(--frame-c)) 100% 100% / var(--frame-w) 18px,
+    linear-gradient(var(--frame-c), var(--frame-c)) 50% 0 / 1px 5px, linear-gradient(var(--frame-c), var(--frame-c)) 50% 100% / 1px 5px,
+    linear-gradient(var(--frame-c), var(--frame-c)) 0 50% / 5px 1px, linear-gradient(var(--frame-c), var(--frame-c)) 100% 50% / 5px 1px; background-repeat: no-repeat; }
+html[data-frame=cut] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu) { clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); border-radius: 0 !important; }
+html[data-frame=cut] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu)::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(135deg, var(--frame-c) 0 calc(var(--frame-w) + 8.5px), transparent 0) 0 0 / 14px 14px no-repeat, linear-gradient(-45deg, var(--frame-c) 0 calc(var(--frame-w) + 8.5px), transparent 0) 100% 100% / 14px 14px no-repeat; opacity: .9; }
+html[data-frame=rails] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu) { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--blue) 75%, transparent), var(--shadow-m) !important; }
+html[data-frame=rails] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu)::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--glow-c) 95%, #fff 5%), transparent) 0 -40% / 100% 40% no-repeat; animation: rail calc(4s / max(var(--dur), .01)) linear infinite; }
+@keyframes rail { to { background-position: 0 140%; } }
+html[data-frame=bevel] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu) { box-shadow: inset 1px 1px 0 color-mix(in srgb, #fff 14%, transparent), inset -1px -1px 0 color-mix(in srgb, #000 28%, transparent), var(--shadow-m) !important; }
+html[data-frame=hairline] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu) { border-color: var(--frame-c) !important; border-width: var(--frame-w) !important; }
+html[data-frame=double] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu) { outline: var(--frame-w) solid var(--frame-c); outline-offset: 3px; }
+html[data-frame=notched] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu)::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 0 0, var(--frame-c) 0 4px, transparent 4.5px), radial-gradient(circle at 100% 0, var(--frame-c) 0 4px, transparent 4.5px), radial-gradient(circle at 0 100%, var(--frame-c) 0 4px, transparent 4.5px), radial-gradient(circle at 100% 100%, var(--frame-c) 0 4px, transparent 4.5px); }
+html[data-rivets=on] :is(html[data-framecards=on] :is(.row.card, details, .nt-card, .look-card, .look-group), html[data-framepanels=on] :is(main[data-kind=panel] .sheet, .jpage > .sheet, main[data-kind=error] .start), html[data-frametiles=on] :is(.nt-tile, .tiles button), html[data-framepopups=on] :is(#preview, .popup), html[data-framemenus=on] .menu)::after { content: ''; position: absolute; inset: 7px; pointer-events: none;
+  background: radial-gradient(circle at 3px 3px, color-mix(in srgb, var(--text) 35%, transparent) 0 1.6px, color-mix(in srgb, #000 35%, transparent) 2px, transparent 2.6px) 0 0 / 7px 7px no-repeat,
+    radial-gradient(circle at 3px 3px, color-mix(in srgb, var(--text) 35%, transparent) 0 1.6px, color-mix(in srgb, #000 35%, transparent) 2px, transparent 2.6px) 100% 0 / 7px 7px no-repeat,
+    radial-gradient(circle at 3px 3px, color-mix(in srgb, var(--text) 35%, transparent) 0 1.6px, color-mix(in srgb, #000 35%, transparent) 2px, transparent 2.6px) 0 100% / 7px 7px no-repeat,
+    radial-gradient(circle at 3px 3px, color-mix(in srgb, var(--text) 35%, transparent) 0 1.6px, color-mix(in srgb, #000 35%, transparent) 2px, transparent 2.6px) 100% 100% / 7px 7px no-repeat; }
+.stencil { display: none; position: absolute; right: 14px; top: 8px; font: 600 10px/1 var(--font-head); letter-spacing: .18em; color: color-mix(in srgb, var(--text) 30%, transparent); pointer-events: none; }
+html[data-stencils=on] .stencil { display: block; }
+
+/* cursor light and tilt (fx.js) */
+.fx-lit { background-image: radial-gradient(circle 160px at var(--gx, 50%) var(--gy, 50%), color-mix(in srgb, var(--glow-c) calc(8% + var(--glow) * 10%), transparent), transparent 70%) !important; background-blend-mode: normal; }
+html[data-tilt=on] .fx-tilt { transform: perspective(900px) rotateX(var(--rx, 0)) rotateY(var(--ry, 0)) translateY(var(--lift)); transition: transform 80ms linear; will-change: transform; }
+.fx-ripples { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.fx-ripples i { position: absolute; border-radius: 50%; background: color-mix(in srgb, var(--blue) 22%, transparent); transform: scale(0); animation: ripple calc(520ms * var(--dur)) var(--ease) forwards; }
+.btn.go .fx-ripples i, html[data-fronttab=fill] .tab.front .fx-ripples i { background: color-mix(in srgb, var(--on-accent) 30%, transparent); }
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---- James's pages ---- */
+.side { background: var(--glass); backdrop-filter: blur(var(--frost)); border-right: 1px solid var(--line); }
+.side > button { border-radius: var(--rc); transition: background calc(100ms * var(--dur)); position: relative; }
+.side > button.on { background: var(--card); box-shadow: inset 3px 0 0 var(--james), var(--shadow-s); }
+.jpage { animation: var(--page-in, pagerise) calc(220ms * var(--dur)) var(--ease) both; }
+html[data-transition=slide] .jpage { --page-in: pageslide; } html[data-transition=fade] .jpage { --page-in: fadein; } html[data-transition=none] .jpage { animation: none; }
+@keyframes pagerise { from { opacity: 0; transform: translateY(calc(8px * var(--dist))); } }
+@keyframes pageslide { from { opacity: 0; transform: translateX(calc(18px * var(--dist))); } }
+.jpage > .sheet { max-width: 900px; }
+.reply { background: var(--teal-soft); box-shadow: inset 3px 0 0 var(--james); }
+.ev.you .reply, .reply.you { background: var(--blue-soft); box-shadow: inset 3px 0 0 var(--you); }
+.pill.busy, .busy i { background-color: var(--blue); }
+.look-pick button.on, .pick button.on { background: var(--blue-soft); color: var(--blue); }
+
+/* ---- James at work in a tab ---- */
+#workframe { position: fixed; z-index: 2; pointer-events: none; display: none; border: 3px solid var(--james); }
+#workframe.on { display: block; animation: fadein calc(200ms * var(--dur)) both; }
+#workframe.edge { border-color: transparent; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--james) 60%, transparent), 0 0 24px color-mix(in srgb, var(--james) 50%, transparent); }
+#workframe.flash { display: block; animation: handback calc(700ms * var(--dur)) var(--ease) forwards; }
+@keyframes handback { 0% { border-color: var(--james); box-shadow: 0 0 30px var(--james); } 100% { border-color: transparent; box-shadow: none; } }
+
+/* ---- Vertical tabs ---- */
+#vtabs { display: none; }
+html[data-vertical=on] #vtabs { display: flex; flex-direction: column; gap: 2px; position: fixed; left: 0; bottom: 0; top: var(--hdr, 86px); width: var(--side-w); padding: 8px 6px; overflow-y: auto; background: var(--glass-strip); backdrop-filter: blur(var(--frost)); border-right: 1px solid var(--line); z-index: 2; }
+html[data-vertical=on] #vtabs .tab { width: 100%; flex: none; max-width: none; height: 34px; border-radius: var(--rc); clip-path: none; padding: 0 6px 0 10px; }
+html[data-vertical=on] #vtabs .tab::after, html[data-vertical=on] #vtabs .tab::before { display: none; }
+html[data-vertical=on] #vtabs .tab.front { box-shadow: inset 3px 0 0 var(--blue), var(--shadow-s); }
+html[data-vertical=on] #vtabs .newv { justify-content: flex-start; gap: 8px; width: 100%; padding: 0 10px; height: 32px; color: var(--muted); }
+html[data-vertical=on] main { margin-left: var(--side-w); }
+html[data-vertical=on] #vtabs.narrow { width: 52px; } html[data-vertical=on] #vtabs.narrow .name, html[data-vertical=on] #vtabs.narrow .x, html[data-vertical=on] #vtabs.narrow .his { display: none; }
+
+/* ---- Menus, cards and toasts drawn by the overlay (overlay.html) ---- */
+.popup { background: var(--glass); backdrop-filter: blur(var(--frost)); border: 1px solid var(--line); border-radius: calc(var(--r) + 4px); box-shadow: var(--shadow-l); position: relative; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
+html[data-anim=off] *, html[data-anim=off] *::before, html[data-anim=off] *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+html[data-anim=minimal] .fx-tilt { transform: none !important; }

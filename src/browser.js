@@ -35,6 +35,8 @@ async function ready() {
   return opening;
 }
 
+export const where = ready; // where the browser answers: { port, key }
+
 // Returns { text, about }: what he reads, and the name of what he clicked or wrote in.
 export async function use(tool, args, { owner, signal }) {
   const c = await ready();

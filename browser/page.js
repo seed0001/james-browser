@@ -157,6 +157,37 @@ export function mark(doc, id, kind, colour, trail) {
   }
 }
 
+// Puts a picture on the post being written, the way a person adds a photo: into the page's own file picker (most keep
+// it out of sight behind a button), or, where there is none, pasted and then dropped onto the post's text field.
+// near: the control he pointed at, if any. The picture comes in as base64; nothing on the PC is opened.
+export function attach(doc, id, name, type, b64) {
+  const S = window.__hands, near = id && S?.doc === doc ? S.els.get(id) : null;
+  if (id && !near?.isConnected) return { gone: true };
+  const raw = atob(b64), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const dt = new DataTransfer(); dt.items.add(new File([bytes], name, { type }));
+  const deep = (root, out = []) => { for (const e of root.querySelectorAll('*')) { if (e.tagName === 'INPUT' && e.type === 'file') out.push(e); if (e.shadowRoot) deep(e.shadowRoot, out); } return out; };
+  const takes = (e) => { const a = (e.accept || '').toLowerCase(); return !e.disabled && (!a || /image|\.png|\.jpe?g|\.webp|\.gif|\*\/\*/.test(a)); };
+  const pickers = deep(document).filter(takes);
+  let input = near?.tagName === 'INPUT' && near.type === 'file' ? near : null;
+  // The picker that belongs to what he pointed at: the nearest one going up from it. Otherwise the one in the box on
+  // top of the page, or the page's last (a post box opened just now comes after what was already there).
+  for (let e = near; e && !input; e = e.parentElement ?? e.getRootNode().host) input = pickers.find((p) => e.contains(p)) ?? (e.shadowRoot && pickers.find((p) => e.shadowRoot.contains(p))) ?? null;
+  if (!input) { const box = [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].at(-1); input = (box && pickers.find((p) => box.contains(p))) ?? pickers.at(-1) ?? null; }
+  if (input) {
+    input.files = dt.files;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true })); input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    return { ok: true, how: 'picker' };
+  }
+  const field = near ?? (document.activeElement && document.activeElement !== document.body ? document.activeElement : null) ?? [...document.querySelectorAll('[contenteditable="true"],[contenteditable=""],textarea')].find((e) => e.checkVisibility?.() ?? true);
+  if (!field) return { no: 'this page has nowhere to put a picture; open the post box first' };
+  field.focus?.({ preventScroll: true });
+  const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData: dt });
+  if (!field.dispatchEvent(paste)) return { ok: true, how: 'paste' }; // the page took it
+  const box = field.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, dataTransfer: dt };
+  field.dispatchEvent(new DragEvent('dragenter', at)); field.dispatchEvent(new DragEvent('dragover', at));
+  return { ok: true, how: field.dispatchEvent(new DragEvent('drop', at)) ? 'unsure' : 'drop' };
+}
+
 export function enter(doc, id) {
   const S = window.__hands, el = S?.doc === doc ? S.els.get(id) : document.activeElement;
   if (!el) return { gone: true };

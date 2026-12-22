@@ -5,6 +5,7 @@ import * as keeper from './keeper.js';
 import * as llm from './llm.js';
 import { log } from './log.js';
 import * as memory from './memory.js';
+import * as pictures from './pictures.js';
 import { state } from './state.js';
 import * as store from './store.js';
 import * as thread from './thread.js';
@@ -15,9 +16,9 @@ import { talk } from './voice/live.js';
 // of it, and his tools. What he says streams out sentence by sentence (onSentence) so voice can start speaking before
 // he's done.
 
-// The browser and his memory: that is all he can touch. Nothing here may run a program or reach a file on the PC
-// (kept by scripts/try-reach.mjs, which every installer build has to pass).
-export const TOOLS = [...browser.BROWSER_TOOLS, ...memory.MEMORY_TOOLS, TOOL];
+// The browser, his memory and his own pictures: that is all he can touch. Nothing here may run a program or reach a
+// file on the PC (kept by scripts/try-reach.mjs, which every installer build has to pass).
+export const TOOLS = [...browser.BROWSER_TOOLS, ...memory.MEMORY_TOOLS, ...pictures.PICTURE_TOOLS, TOOL];
 thread.setTools(TOOLS);
 
 const stamp = (t = Date.now()) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -70,6 +71,7 @@ async function useTool(call, ctx) {
       log(name === 'browser_search' ? 'search' : 'tool', { tool: name, message: name === 'browser_search' ? args.query : browser.did(name, args, r.about) });
       return String(r.text);
     }
+    if (pictures.isPicture(name)) { result = await pictures.use(name, args, ctx); log('tool', { tool: name, message: pictures.did(args) }); return String(result); }
     if (memory.isMemory(name)) result = await memory.use(name, args, ctx);
     else if (name === TOOL.function.name) result = setTalk(talk, args, ctx.who);
     else result = `There is no tool called ${name}.`;
@@ -126,7 +128,8 @@ export function onlyHeard(kept, heard) {
 // parts (live conversation): what was said, by whom, in order: [{ who, text }]. wake: instead of a line, what the engine
 // tells him when it has been quiet; nobody said it, and it is never kept.
 export function answer(ask) { return thread.main(() => answerNow(ask)); }
-async function answerNow({ who, where, text = '', owner = false, signal, onSentence, work, parts, wake }) {
+// pictures (a text channel): an empty list; the pictures he makes while answering are put in it, to go with the answer.
+async function answerNow({ who, where, text = '', owner = false, signal, onSentence, work, parts, wake, pictures: sent }) {
   const started = Date.now();
   answering = true;
   keeper.stepAside();
@@ -162,7 +165,7 @@ async function answerNow({ who, where, text = '', owner = false, signal, onSente
       spoken.flush();
       if (said && !/\s$/.test(said)) said += ' ';
       turn.push({ role: 'assistant', content: content || null, tool_calls: toolCalls });
-      for (const call of toolCalls) turn.push({ role: 'tool', tool_call_id: call.id, ...(browser.isBrowser(call.function.name) && { view: true }), content: signal?.aborted ? 'Stopped before this was done.' : await useTool(call, { who, where, owner, signal }) });
+      for (const call of toolCalls) turn.push({ role: 'tool', tool_call_id: call.id, ...(browser.isBrowser(call.function.name) && { view: true }), content: signal?.aborted ? 'Stopped before this was done.' : await useTool(call, { who, where, owner, signal, pictures: sent }) });
       for (const m of work?.more.splice(0) ?? []) turn.push({ role: 'user', line: store.addLine({ who: m.who, place: where, kind: 'to', text: m.text }), content: `[${stamp()}, while you're working] ${m.who}: ${m.text}` });
     }
     return said.trim();

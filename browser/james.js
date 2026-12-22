@@ -19,7 +19,7 @@ const API = () => `http://127.0.0.1:${config.dashboardPort}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- Settings ----
-const OPEN = ['BOT_NAME', 'OWNER_NAME', 'OWNER_IDS', 'CHAT_CHANNEL_IDS', 'FISH_VOICE_ID', 'FISH_TTS_MODEL', 'VOICE_SILENCE_MS', 'VOICE_MIN_UTTERANCE_MS', 'MODEL_PATH', 'EMBED_MODEL_PATH', 'ENGINE_CONTEXT', 'ENGINE_CPU_LAYERS', 'ENGINE_GPU_LAYERS', 'MODEL_SOURCE', 'OPENROUTER_MODEL', 'NVIDIA_MODEL'];
+const OPEN = ['BOT_NAME', 'OWNER_NAME', 'OWNER_IDS', 'CHAT_CHANNEL_IDS', 'FISH_VOICE_ID', 'FISH_TTS_MODEL', 'VOICE_SILENCE_MS', 'VOICE_MIN_UTTERANCE_MS', 'MODEL_PATH', 'EMBED_MODEL_PATH', 'ENGINE_CONTEXT', 'ENGINE_CPU_LAYERS', 'ENGINE_GPU_LAYERS', 'MODEL_SOURCE', 'OPENROUTER_MODEL', 'NVIDIA_MODEL', 'OPENROUTER_IMAGE_MODEL'];
 const SECRET = ['DISCORD_TOKEN', 'FISH_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'NVIDIA_API_KEY'];
 const envText = () => { try { return readFileSync(ENV_FILE, 'utf8'); } catch { return ''; } };
 const env = () => dotenv.parse(envText());
@@ -155,6 +155,16 @@ async function awayModels(id) {
   lists[id] = { at: Date.now(), list };
   return list;
 }
+// The models that make pictures (OpenRouter's Image API; the list is public), and what he uses when none is chosen.
+let pictureList = null;
+async function pictureModels() {
+  if (!pictureList || Date.now() - pictureList.at > 3600_000) {
+    const res = await fetch(`${AWAY.openrouter.url()}/images/models`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`OpenRouter answered ${res.status}`);
+    pictureList = { at: Date.now(), list: ((await res.json()).data ?? []).map((m) => ({ id: String(m.id), name: String(m.name || m.id), edits: Boolean(m.supported_parameters?.input_references) && !(m.supported_parameters.input_references.min > 0), only: m.supported_parameters?.input_references?.min > 0 })).filter((m) => !m.only).sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+  return { list: pictureList.list, usual: config.pictures.model };
+}
 async function awayKey(id, k) {
   if (id !== 'openrouter') throw new Error('not one of his');
   k ||= env().OPENROUTER_API_KEY;
@@ -169,7 +179,7 @@ async function awayKey(id, k) {
 }
 
 const ASK = {
-  call, desk, settings, models, start, stop, restart, sample, save, awayModels, awayKey,
+  call, desk, settings, models, start, stop, restart, sample, save, awayModels, awayKey, pictureModels,
   discord: (token) => discord(token || undefined),
   async chooseModel() { const { filePaths: [p] } = await dialog.showOpenDialog(hooks.win(), { title: 'Choose a model', defaultPath: MODEL_DIRS.find((d) => existsSync(d)), filters: [{ name: 'Models', extensions: ['gguf'] }], properties: ['openFile'] }); return p ?? null; },
 };

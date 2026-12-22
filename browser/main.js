@@ -155,7 +155,8 @@ function keepTabs() {
   if (quitting) return;
   keeping = setTimeout(saveTabs, 500);
 }
-function saveTabs() { const mine = tabs.filter((t) => t.who === 'main' && /^(https?|file):/.test(t.url)); data.saveTabs({ urls: mine.map((t) => t.url), front: Math.max(0, mine.indexOf(front)) }); }
+// (A tab showing one of James's pictures has an address that only lasts until the app closes: not kept.)
+function saveTabs() { const mine = tabs.filter((t) => t.who === 'main' && /^(https?|file):/.test(t.url) && !/^http:\/\/127\.0\.0\.1:\d+\/picture\//.test(t.url)); data.saveTabs({ urls: mine.map((t) => t.url), front: Math.max(0, mine.indexOf(front)) }); }
 
 // ---- The look (looks.js): site icons, each site's colour, tab pictures, dark pages ----
 // Each site's icon, kept for the bookmarks bar and the new tab page's shortcuts.

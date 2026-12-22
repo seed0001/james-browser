@@ -54,6 +54,9 @@ export const config = {
     nvidia: { id: 'nvidia', name: 'NVIDIA', key: env.NVIDIA_API_KEY || '', model: env.NVIDIA_MODEL || '', url: env.NVIDIA_URL || 'https://integrate.api.nvidia.com/v1' },
   })[env.MODEL_SOURCE] ?? null,
 
+  // His pictures (pictures.js): a picture model at OpenRouter, on the same key, wherever he thinks.
+  pictures: { key: env.OPENROUTER_API_KEY || '', model: env.OPENROUTER_IMAGE_MODEL || 'bytedance-seed/seedream-5-5', url: env.OPENROUTER_URL || 'https://openrouter.ai/api/v1' },
+
   engine: {
     dir: env.ENGINE_DIR || (INSTALLED ? path.join(RESOURCES, 'engine') : path.join(SHARED, 'engines', 'llama.cpp-vulkan')),
     model: MODEL, fit: FIT,

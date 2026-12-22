@@ -1,4 +1,4 @@
-import { session } from 'electron';
+import { nativeImage, session } from 'electron';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { config } from '../src/config.js';
 import { isPrivateUrl, searchUrl, toUrl } from './address.js';
@@ -298,6 +298,28 @@ const TOOLS = {
     if (action === 'write') { if (!record.noteAdd(value, config.name)) throw new Error('there is nothing to write'); noted(); return 'It\'s on the notepad.'; }
     if (action === 'tick' || action === 'rub_out') { const ok = action === 'tick' ? record.noteSet(value, { done: true }) : record.noteDrop(value); if (!ok) throw new Error('there is no note with that number'); noted(); return 'Done.'; }
     throw new Error('there is no such action');
+  },
+  // His pictures (src/pictures.js asks; he never calls this himself). show: in a tab of its own, so the page he is
+  // working on stays. attach: onto the post he is writing, through the page's own file picker.
+  async browser_picture({ action, url, number, name, type, data: b64 }, lane, signal) {
+    if (action === 'show') {
+      if (!/^http:\/\/127\.0\.0\.1:\d+\/picture\/[\w-]+\.\w+$/.test(url ?? '')) throw new Error('that is not one of his pictures');
+      const had = tabs.find((t) => t.who === lane.who && t.url === url && alive(t));
+      if (had) bringFront(had); else openTab(url, { who: lane.who, by: config.name, after: null, show: true });
+      return 'On screen.';
+    }
+    const t = number ? thing(lane, number) : null, tab = t?.tab ?? reading(lane);
+    if (tab.blank) throw new Error('no page is open; open the site and its post box first');
+    show(tab);
+    // Sites turn away pictures that weigh too much (5 MB is a common limit): a heavy one goes as a JPEG.
+    let file = { name: String(name), type: String(type), b64: String(b64) };
+    if (file.b64.length * 0.75 > 4.5e6) { const img = nativeImage.createFromBuffer(Buffer.from(file.b64, 'base64')); if (!img.isEmpty()) file = { name: file.name.replace(/\.\w+$/, '.jpg'), type: 'image/jpeg', b64: img.toJPEG(90).toString('base64') }; }
+    const r = await run(t?.frame ?? tab.wc.mainFrame, page.attach, [t?.doc, t?.id, file.name, file.type, file.b64], true);
+    if (r?.gone) throw new Error(`"${t.label}" isn't on the page any more; read the page again`);
+    if (r?.no) throw new Error(r.no);
+    await sleep(1200); await settle(tab, signal, 8000);
+    const how = r.how === 'picker' ? 'The picture was given to the page\'s file picker.' : r.how === 'unsure' ? 'The page has no file picker, and it did not say it took the picture when it was pasted or dropped on the field. If nothing below shows it, this site may not take pictures here.' : 'The page has no file picker, so the picture was pasted onto the field.';
+    return { how, text: await look(lane, { changed: true }) };
   },
   async browser_control({ action, value }, lane, signal) {
     const c = Object.hasOwn(CONTROLS, action) ? CONTROLS[action] : null;

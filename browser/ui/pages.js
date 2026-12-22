@@ -266,10 +266,11 @@ const AWAY = {
   nvidia: { name: 'NVIDIA', KEY: 'NVIDIA_API_KEY', MODEL: 'NVIDIA_MODEL', hint: 'Paste the key (nvapi-...)', from: 'From build.nvidia.com, free with an NVIDIA account. Kept on this PC and never shown again.',
     about: (j) => `${j} can think with one of the models NVIDIA runs for free. The key is free too; NVIDIA limits how many requests a minute it takes. What is said to him is sent there.` },
 };
-async function modelPage(said) {
+async function modelPage(said, top) {
   const n = note(), [list, { values: v, saved, installed }] = await Promise.all([jam('models'), jam('settings')]);
   if (J.page !== 'model') return;
   if (said) n.say(said);
+  if (top) setTimeout(() => { for (let e = body; e; e = e.parentElement) e.scrollTop = 0; }, 0); // back to the top, where it says where he thinks now
   const where = AWAY[v.MODEL_SOURCE] ? v.MODEL_SOURCE : '';
   // Saved: the page is drawn again, so it shows what is in use now.
   const saveAnd = (changes) => tryTo(n, async () => { modelPage(await saveAll(n, changes)); });
@@ -289,24 +290,41 @@ async function modelPage(said) {
       const q = find.value.trim().toLowerCase(), hits = all.filter((m) => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
       found.replaceChildren(...hits.slice(0, 60).map((m) => el('div', { className: `row card${m.id === chosen ? ' now' : ''}` }, el('div', { className: 'main plain' }, el('b', { textContent: m.name }), el('small', { textContent: `${m.name === m.id ? '' : m.id}${m.context ? `, holds ${Math.round(m.context / 1000)}k tokens` : ''}${price(m)}`.replace(/^, /, '') })),
         m.tools === false ? el('span', { className: 'pill bad', title: `${S.james} looks things up and remembers through tools. This model can't call them.` }, el('i'), 'No tools') : null,
-        m.id === chosen ? el('span', { className: 'pill good' }, el('i'), 'Chosen') : btn('Choose', () => { chosen = m.id; drawNow(); drawList(); }))),
+        mine && m.id === v[A.MODEL] ? el('span', { className: 'pill good' }, el('i'), 'In use') : btn('Use this one', () => { chosen = m.id; drawNow(); drawList(); useIt(); }))),
         ...(hits.length > 60 ? [el('p', { className: 'empty', textContent: `${hits.length - 60} more. Type more of the name.` })] : []),
-        ...(!hits.length && q ? [el('div', { className: 'line' }, el('span', { className: 'empty', textContent: 'Not in the list.' }), btn(`Use "${find.value.trim()}" anyway`, () => { chosen = find.value.trim(); drawNow(); }))] : []));
+        ...(!hits.length && q ? [el('div', { className: 'line' }, el('span', { className: 'empty', textContent: 'Not in the list.' }), btn(`Use "${find.value.trim()}" anyway`, () => { chosen = find.value.trim(); drawNow(); useIt(); }))] : []));
     };
     const load = () => { found.replaceChildren(el('p', { className: 'empty', textContent: `Getting the list from ${A.name}` })); jam('awayModels', id).then((l) => { all = l; drawList(); }, (err) => found.replaceChildren(el('div', { className: 'line' }, el('span', { className: 'note bad', textContent: `The list didn't come (${err.message}). The model's exact name can be typed above.` }), btn('Try again', load)))); };
     find.oninput = () => { if (all) drawList(); else if (find.value.trim()) { chosen = find.value.trim(); drawNow(); } };
     const checkKey = async () => { keyHow.replaceChildren(el('span', { className: 'empty', textContent: `Checking with ${A.name}` })); const d = await jam('awayKey', id, typed(key)); keyHow.replaceChildren(el('span', { className: `pill ${d.ok ? 'good' : 'bad'}` }, el('i'), d.ok ? `The key works${d.left != null ? `: $${Number(d.left).toFixed(2)} left on it` : ''}` : d.why)); };
-    const useIt = () => tryTo(n, async () => {
-      if (!saved[A.KEY] && !typed(key)) throw new Error(`paste an ${A.name} key first`);
-      if (!chosen) throw new Error('choose a model first');
-      modelPage(await saveAll(n, { MODEL_SOURCE: id, [A.MODEL]: chosen, [A.KEY]: typed(key) }));
-    });
+    // What happened is said right here, by the key and by the button, not only at the top of a long page.
+    const said = note(), saidKey = note();
+    const useIt = async () => {
+      said.say(''); saidKey.say('');
+      if (!saved[A.KEY] && !typed(key)) { const t = `Paste your ${A.name} key here first. Then choose the model.`; saidKey.say(t, true); said.say(t, true); key.focus(); key.scrollIntoView({ block: 'center' }); return; }
+      if (!chosen) { said.say('Choose a model from the list first.', true); return; }
+      said.say('Saving');
+      try { modelPage(await saveAll(n, { MODEL_SOURCE: id, [A.MODEL]: chosen, [A.KEY]: typed(key) }), true); } catch (err) { said.say(`It wasn't saved: ${err.message}`, true); }
+    };
+    key.onkeydown = (e) => { if (e.key === 'Enter' && chosen) useIt(); };
     drawNow(); load();
     return [el('h2', { textContent: A.name }), el('p', { textContent: A.about(S.james) }),
-      field('Key', A.from, el('div', { className: 'line' }, key, A.check ? btn('Check it', () => checkKey().catch(() => {})) : null)), ...(A.check ? [keyHow] : []),
-      field('Model', 'The one he uses once you press the button below.', nowLine),
+      field('Key', A.from, el('div', { className: 'line' }, key, A.check ? btn('Check it', () => checkKey().catch(() => {})) : null)), el('div', { className: 'line' }, saidKey), ...(A.check ? [keyHow] : []),
+      field('Model', 'Press "Use this one" on a model and he switches to it.', nowLine),
       el('div', { className: 'line' }, find), found,
-      el('div', { className: 'line end' }, btn(mine ? 'Save and restart him' : `Use ${A.name}`, useIt, 'go'))];
+      el('div', { className: 'line end' }, said, btn(mine ? 'Save and restart him' : `Use ${A.name}`, useIt, 'go'))];
+  };
+
+  // The model that makes his pictures: at OpenRouter, on the same key, wherever he thinks.
+  const pictures = () => {
+    const pick = el('select', { className: 'text' }), said = note();
+    jam('pictureModels').then(({ list, usual }) => {
+      const now = v.OPENROUTER_IMAGE_MODEL || usual;
+      pick.replaceChildren(...[...(list.some((m) => m.id === now) ? [] : [{ id: now, name: now, edits: true }]), ...list].map((m) => el('option', { value: m.id, textContent: `${m.name}${m.edits ? '' : ' (makes pictures, can\'t change one)'}`, selected: m.id === now })));
+    }, (err) => said.say(`The list didn't come (${err.message}).`, true));
+    pick.onchange = () => tryTo(said, () => saveAll(said, { OPENROUTER_IMAGE_MODEL: pick.value }));
+    return [el('h2', { textContent: 'Pictures' }), el('p', { textContent: `${S.james} makes and changes pictures with a picture model at OpenRouter, on the OpenRouter key above. Each picture is paid for from that key.` }),
+      field('Picture model', saved.OPENROUTER_API_KEY ? 'Choosing one saves it.' : 'Needs the OpenRouter key above.', pick), el('div', { className: 'line' }, said)];
   };
 
   body.replaceChildren(el('div', { className: 'sheet wide' }, heading('Model', n),
@@ -315,7 +333,7 @@ async function modelPage(said) {
     ...(list.length ? [] : [el('p', { textContent: `Any chat model in a .gguf file works, as long as this PC can hold it. Ones in your Downloads folder show up here by themselves.` })]),
     ...list.map((m) => el('div', { className: `row card${m.now ? ' now' : ''}` }, el('div', { className: 'main plain' }, el('b', { textContent: m.name }), el('small', { textContent: `${size(m.size)}${m.tuned ? ', tuned for this PC' : ''}` })), m.now ? el('span', { className: 'pill good' }, el('i'), 'In use') : btn('Use this one', () => use(m.path)))),
     el('div', { className: 'line' }, btn(list.length ? 'Choose another file' : 'Choose a file', async () => { const p = await jam('chooseModel'); if (p) use(p); })),
-    ...part('openrouter'), ...part('nvidia'),
+    ...part('openrouter'), ...pictures(), ...part('nvidia'),
     el('h2', { textContent: 'How the one on this PC runs' }),
     field('Context', 'How many tokens it can hold at once, his conversation and background memory work together.', ctx),
     field('Layers on the graphics card', 'Empty lets him work it out.', gpu), field('Expert layers kept in RAM', 'For mixture-of-experts models too big for the card. Empty lets him work it out.', cpu),

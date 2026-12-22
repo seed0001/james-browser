@@ -80,7 +80,7 @@ async function start(o) {
   if (tab.getAudioTracks().length) { ctx.createMediaStreamSource(new MediaStream(tab.getAudioTracks())).connect(mix); sound = true; }
   if (o.mic) {
     try {
-      const m = await navigator.mediaDevices.getUserMedia({ audio: { ...(o.micId && { deviceId: { exact: o.micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true })); tracks.push(m);
+      const m = await navigator.mediaDevices.getUserMedia({ audio: { ...(o.micId && { deviceId: { exact: o.micId } }), echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).catch(() => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })); // the microphone as it is: the engine's clean-up made noises of its own in the quiet tracks.push(m);
       const gain = ctx.createGain(); gain.gain.value = Math.max(0, Math.min(2, (o.micLevel ?? 100) / 100)); ctx.createMediaStreamSource(m).connect(gain).connect(mix); sound = true;
     } catch (err) { tracks.forEach((s) => s.getTracks().forEach((t) => t.stop())); return { error: `the microphone: ${err.message}` }; }
   }

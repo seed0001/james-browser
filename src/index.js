@@ -232,8 +232,10 @@ client.on(Events.MessageCreate, async (msg) => {
     const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
     msg.channel.sendTyping().catch(() => {});
     try {
-      const reply = await brain.answer({ who, where, text, owner: isOwner(msg.author.id) });
-      for (const part of split(reply || '…')) await msg.reply({ content: part, allowedMentions: { repliedUser: false } });
+      const pictures = []; // the ones he makes while answering go with the last part of his answer
+      const reply = await brain.answer({ who, where, text, owner: isOwner(msg.author.id), pictures });
+      const parts = split(reply || '…');
+      for (const [i, part] of parts.entries()) await msg.reply({ content: part, allowedMentions: { repliedUser: false }, ...(i === parts.length - 1 && pictures.length && { files: pictures.slice(-10).map((p) => ({ attachment: p.file, name: p.name })) }) });
     } catch (err) {
       log('error', { where: 'text turn', message: err.message });
     } finally { clearInterval(typing); }
